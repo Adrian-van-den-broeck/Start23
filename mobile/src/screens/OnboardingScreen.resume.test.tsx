@@ -277,6 +277,8 @@ describe('OnboardingScreen resume behavior', () => {
           },
         );
         expect(onOpenCalibration).toHaveBeenCalledTimes(1);
+        // The calibration screen opens on the discipline just chosen.
+        expect(onOpenCalibration).toHaveBeenCalledWith(discipline);
       });
       await screen.findByRole('button', {
         name: 'Week-1-kalibratie kiezen',

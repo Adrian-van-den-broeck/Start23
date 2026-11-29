@@ -76,7 +76,7 @@ type OnboardingScreenProps = {
   accessToken: string;
   active?: boolean;
   takeOnboardingSnapshot?: () => OnboardingState | undefined;
-  onOpenCalibration: () => void;
+  onOpenCalibration: (discipline?: Discipline) => void;
   onOpenPlanning: (completed: OnboardingState) => void;
   onSignOut: () => Promise<void>;
 };
@@ -690,7 +690,7 @@ export function OnboardingScreen({
       <View style={styles.keyboard}>
         <FormScrollView contentContainerStyle={styles.scrollContent} ref={scroll} showsVerticalScrollIndicator={false} style={styles.scroll}>
           <BrandedFormHeader caption={t('onboarding.headerCaption')} onSignOut={onSignOut} stepTitled>
-            {state.discipline_setups.some((setup) => setup.protocol_id) ? <Button label={t('onboarding.openCalibration')} variant="secondary" onPress={onOpenCalibration} /> : null}
+            {state.discipline_setups.some((setup) => setup.protocol_id) ? <Button label={t('onboarding.openCalibration')} variant="secondary" onPress={() => onOpenCalibration()} /> : null}
           </BrandedFormHeader>
           {state.upgrade_required ? <Notice title={t('onboarding.upgrade.title')}>{t('onboarding.upgrade.text', {
             version: state.current_onboarding_version,
@@ -832,7 +832,7 @@ export function OnboardingScreen({
                       ? {}
                       : {
                           reloadAfter: false,
-                          onSuccess: onOpenCalibration,
+                          onSuccess: () => onOpenCalibration(discipline),
                         },
                   )
                 }

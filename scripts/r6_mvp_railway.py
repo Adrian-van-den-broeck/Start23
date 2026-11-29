@@ -1,7 +1,9 @@
 """Run the real-token MVP flow against an explicitly supplied staging URL.
 
-Only tagged development Auth users are created. No response bodies or tokens
-are logged; failed gates report endpoint/status and always clean up test users.
+Only tagged test Auth users are created, in the dedicated test project named in
+START23_VERIFY_PROJECT_REF; the production project is refused before any write.
+No response bodies or tokens are logged; failed gates report endpoint/status
+and always clean up the test users this run created.
 """
 
 from __future__ import annotations
@@ -25,6 +27,7 @@ from r6_real_token_security import (
     load_env,
     require_status,
 )
+from verification_target import require_test_project
 
 
 def main() -> None:
@@ -32,9 +35,8 @@ def main() -> None:
         raise VerificationError("provide the explicit r6-api staging HTTPS URL")
     api = sys.argv[1].rstrip("/")
     env = load_env(ROOT / "backend" / ".env")
-    db = env["START23_SUPABASE_URL"]
-    if db.rstrip("/") != "https://isfumhgqphieoayqahjv.supabase.co":
-        raise VerificationError("wrong Supabase target")
+    db = require_test_project(env["START23_SUPABASE_URL"])
+    project_ref = db.removeprefix("https://").removesuffix(".supabase.co")
     key = env["START23_SUPABASE_PUBLISHABLE_KEY"]
     secret = env["START23_SUPABASE_SECRET_KEY"]
     cli = os.environ.get("R6_SUPABASE_CLI")
@@ -55,7 +57,7 @@ def main() -> None:
                 "query",
                 "--linked",
                 "--project-ref",
-                "isfumhgqphieoayqahjv",
+                project_ref,
                 sql,
             ],
             capture_output=True,
@@ -174,7 +176,7 @@ def main() -> None:
                             "query",
                             "--linked",
                             "--project-ref",
-                            "isfumhgqphieoayqahjv",
+                            project_ref,
                             "--file",
                             fixture_file.name,
                         ],

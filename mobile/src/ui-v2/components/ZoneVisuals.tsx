@@ -98,6 +98,12 @@ export function ZoneInfoRow({ icon, children }: { icon: IconName; children: Reac
 export function ZoneStatusChip({ label, pending = false }: { label: string; pending?: boolean }) {
   return <View style={[styles.chip, pending && styles.pending]}><Text variant="supporting" style={{ color: pending ? colors.warning : colors.primary, fontWeight: '600' }}>{label}</Text></View>;
 }
+// The zone model stores an unbounded end as 0 (no faster pace, no lower heart
+// rate or power). It reads as "open", the same as a missing bound, instead of
+// "0 bpm" or an invalid pace.
+function boundaryValue(kind: ZoneMetricKind | undefined, value: string | null): string {
+  return zoneValue(kind, value !== null && Number(value) === 0 ? null : value);
+}
 // Supplied boundaries are displayed verbatim. No zones are derived in the client.
 export function ZoneTable({ boundaries, metricKind }: {
   boundaries: ZoneProfileSnapshot['boundaries']; metricKind?: ZoneMetricKind;
@@ -107,7 +113,7 @@ export function ZoneTable({ boundaries, metricKind }: {
   return <View style={styles.table}>
     {boundaries.map(boundary => <View key={boundary.zone_number} style={[styles.tableRow, stacked && styles.stacked]}>
       <Text variant="label" style={[styles.zone, studioPresentation && styles.zoneLabel]}>Z{boundary.zone_number}</Text>
-      <Text style={[styles.range, studioPresentation && styles.numeric]}>{zoneValue(metricKind, boundary.lower_value)}{' – '}{zoneValue(metricKind, boundary.upper_value)}</Text>
+      <Text style={[styles.range, studioPresentation && styles.numeric]}>{boundaryValue(metricKind, boundary.lower_value)}{' – '}{boundaryValue(metricKind, boundary.upper_value)}</Text>
     </View>)}
   </View>;
 }

@@ -1,5 +1,7 @@
-"""R6 two-user Supabase Auth/RLS verification against non-production.
+"""R6 two-user Supabase Auth/RLS verification against a dedicated test project.
 
+It refuses to run unless the configured Supabase URL is the project named in
+START23_VERIFY_PROJECT_REF, and it never runs against the production project.
 The script reads local backend configuration, creates two short-lived confirmed
 Auth users, exercises the hosted Data API with their real access tokens, and
 deletes both users in a finally block. It never prints keys, passwords, tokens,
@@ -19,6 +21,8 @@ from urllib.error import HTTPError
 from urllib.parse import quote
 from urllib.request import Request, urlopen
 from uuid import UUID, uuid4
+
+from verification_target import require_test_project
 
 ROOT = Path(__file__).resolve().parents[1]
 
@@ -695,44 +699,15 @@ def delete_user(base_url: str, secret_key: str, auth_user_id: str) -> bool:
     return deleted.status in {200, 204}
 
 
-def cleanup_tagged_users(base_url: str, secret_key: str) -> int:
-    listed = call(
-        base_url,
-        "GET",
-        "/auth/v1/admin/users?per_page=1000",
-        api_key=secret_key,
-        bearer=secret_key,
-    )
-    payload = require_status(listed, {200}, "list tagged R6 Auth users")
-    users = payload.get("users", []) if isinstance(payload, dict) else []
-    tagged_ids = [
-        str(user["id"])
-        for user in users
-        if isinstance(user, dict)
-        and isinstance(user.get("user_metadata"), dict)
-        and user["user_metadata"].get("purpose") == "phase-13-14-r6"
-    ]
-    for auth_user_id in tagged_ids:
-        if not delete_user(base_url, secret_key, auth_user_id):
-            raise VerificationError("tagged R6 Auth user cleanup failed")
-    return len(tagged_ids)
-
-
 def main() -> int:
     env = load_env(ROOT / "backend" / ".env")
-    base_url = env.get("START23_SUPABASE_URL", "")
     publishable_key = env.get("START23_SUPABASE_PUBLISHABLE_KEY", "")
     secret_key = env.get("START23_SUPABASE_SECRET_KEY", "")
-    if not all((base_url, publishable_key, secret_key)):
+    if not all((env.get("START23_SUPABASE_URL"), publishable_key, secret_key)):
         raise VerificationError("required Supabase configuration is absent")
-    if "isfumhgqphieoayqahjv" not in base_url:
-        raise VerificationError(
-            "configured Supabase target is not the approved start23-dev project"
-        )
-
-    stale_count = cleanup_tagged_users(base_url, secret_key)
-    if stale_count:
-        print(f"PASS stale tagged Auth/data cleanup: {stale_count}/{stale_count}")
+    # Refuse production before the first write. Cleanup below deletes only the
+    # users this run created; accounts from other runs are never listed or removed.
+    base_url = require_test_project(env["START23_SUPABASE_URL"])
 
     created_user_ids: list[str] = []
     cleanup_ok = True

@@ -90,3 +90,12 @@ test('null and new selected snapshots reset only detail offset', async () => {
   await view.rerender(tree({ ...sourceWorkout, id: 'new-snapshot' }));
   expect(view.getByTestId('workout-detail-scroll').props.contentOffset.y).toBe(0);
 });
+
+test('the detail header sits below the status bar using the app-level safe-area insets', async () => {
+  const { SafeAreaProvider } = jest.requireActual<typeof import('react-native-safe-area-context')>('react-native-safe-area-context');
+  const metrics = { frame: { x: 0, y: 0, width: 390, height: 844 }, insets: { top: 47, right: 0, bottom: 34, left: 0 } };
+  const view = await render(<SafeAreaProvider initialMetrics={metrics}><LanguageProvider><UiVersionProvider>
+    <WorkoutDetailBoundary workout={sourceWorkout} onClose={jest.fn()} />
+  </UiVersionProvider></LanguageProvider></SafeAreaProvider>);
+  expect(view.getByTestId('workout-detail-top-inset')).toHaveStyle({ paddingTop: 47 });
+});

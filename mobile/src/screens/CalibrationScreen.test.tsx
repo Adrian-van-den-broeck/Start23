@@ -433,6 +433,37 @@ describe('CalibrationScreen Phase 15 flow', () => {
 
     expect(runChoice.props.accessibilityState.checked).toBe(true);
   });
+
+  // Device finding 2026-11-29: choosing run calibration in onboarding opened
+  // the bike tab, because the screen always fell back to the first setup.
+  test('opens on the discipline the athlete just chose, not the first setup', async () => {
+    const bikeSetup: DisciplineSetup = { ...setup, discipline: 'bike', protocol_id: 'start23_week1_bike_calibration_v1' };
+    const bikeProtocol: CalibrationProtocol = { ...protocol, discipline: 'bike', protocol_id: 'start23_week1_bike_calibration_v1' };
+    jest.mocked(getCalibrationStatus).mockResolvedValue({ setups: [bikeSetup, setup], evaluations: [], threshold_decisions: [] });
+    jest.mocked(listCalibrationProtocols).mockImplementation(
+      async (_token, discipline) => (discipline === 'run' ? [protocol] : [bikeProtocol]),
+    );
+
+    const screen = await render(
+      <CalibrationScreen accessToken="athlete-token" initialDiscipline="run" onBack={jest.fn()} onSignOut={jest.fn(async () => undefined)} />,
+    );
+
+    expect((await screen.findByRole('radio', { name: 'Hardlopen' })).props.accessibilityState.checked).toBe(true);
+    expect(screen.getByRole('radio', { name: 'Fietsen' }).props.accessibilityState.checked).toBe(false);
+  });
+
+  test('a calibration block left uncompleted names its reason instead of a generic one', async () => {
+    jest.mocked(getCalibrationStatus).mockResolvedValue({ setups: [setup], evaluations: [{
+      ...evaluation, status: 'insufficient_data', threshold_status: 'unknown', zone_status: 'pending_protocol',
+      requires_athlete_confirmation: false, thresholds: [], reason_codes: ['calibration_observation_incomplete'],
+    }], threshold_decisions: [] });
+    const screen = await render(
+      <CalibrationScreen accessToken="athlete-token" onBack={jest.fn()} onSignOut={jest.fn(async () => undefined)} />,
+    );
+    await fireEvent.press(await screen.findByRole('button', { name: /Bekijk/ }));
+    expect(screen.getByText(/Een verplicht kalibratieblok is niet als voltooid gemarkeerd/)).toBeTruthy();
+    expect(screen.queryByText(/Er speelt nog een andere reden mee/)).toBeNull();
+  });
 });
 
 

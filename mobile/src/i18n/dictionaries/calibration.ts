@@ -60,6 +60,16 @@ export default defineDictionary({
   'calibration.reason.interrupted': 'Een verplicht blok is onderbroken.',
   'calibration.reason.paceRoundingNotApproved':
     'Het resultaat vraagt een nog niet goedgekeurde afrondingsregel.',
+  'calibration.reason.observationIncomplete':
+    'Een verplicht kalibratieblok is niet als voltooid gemarkeerd of is onderbroken.',
+  'calibration.reason.unstableExecution': 'Het kalibratieblok is niet gelijkmatig uitgevoerd.',
+  'calibration.reason.thresholdNotAboveZone2':
+    'De hartslag van het maximale blok ligt niet duidelijk boven die van het zone 2-blok, dus er passen geen vijf zones tussen.',
+  'calibration.reason.testTimeMissing': 'Voor een testblok ontbreekt de gemeten tijd.',
+  'calibration.reason.paceRelationshipInvalid':
+    'De tijden passen niet bij elkaar: de 400 m moet langer duren dan twee keer de 200 m.',
+  'calibration.reason.effortBelowProtocol':
+    'Een testblok is niet met maximale inspanning (RPE 9-10) gezwommen.',
   'calibration.reason.other': 'Er speelt nog een andere reden mee.',
 
   'calibration.error.rpeRange': 'Kies een waarde van 1 tot en met 10 bij "{label}".',
@@ -240,6 +250,16 @@ export default defineDictionary({
   'calibration.reason.interrupted': 'A required block was interrupted.',
   'calibration.reason.paceRoundingNotApproved':
     'The result needs a rounding rule that has not been approved yet.',
+  'calibration.reason.observationIncomplete':
+    'A required calibration block is not marked as completed, or was interrupted.',
+  'calibration.reason.unstableExecution': 'The calibration block was not done at a steady effort.',
+  'calibration.reason.thresholdNotAboveZone2':
+    'The heart rate of the maximal block is not clearly above that of the zone 2 block, so five zones do not fit between them.',
+  'calibration.reason.testTimeMissing': 'The measured time of a test block is missing.',
+  'calibration.reason.paceRelationshipInvalid':
+    'The times do not fit together: the 400 m must take longer than twice the 200 m.',
+  'calibration.reason.effortBelowProtocol':
+    'A test block was not swum at maximal effort (RPE 9-10).',
   'calibration.reason.other': 'Another reason also applies.',
 
   'calibration.error.rpeRange': 'Choose a value from 1 to 10 for "{label}".',

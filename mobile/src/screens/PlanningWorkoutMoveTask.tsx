@@ -10,7 +10,7 @@ export function PlanningWorkoutMoveTask({ workoutId, onClose, controls }: {
   workoutId: string; onClose: () => void; controls: ReactNode;
 }) {
   const flow = usePlanningFlow();
-  const origin = useRef(flow.plan).current;
+  const origin = useRef(flow.pendingMove?.reviewedPlan ?? flow.plan).current;
   const workout = origin?.workouts.find(item => item.id === workoutId);
   const available = flow.plan === origin && origin?.revision_state === 'active' && workout?.status === 'scheduled';
   useEffect(() => {

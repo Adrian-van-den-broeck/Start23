@@ -41,9 +41,9 @@ let flow: ReturnType<typeof usePlanningFlow>;
 let calendar: ReturnType<typeof usePlanningCalendar>;
 let ui: ReturnType<typeof useUiVersion>;
 function Probe() { flow = usePlanningFlow(); calendar = usePlanningCalendar(); ui = useUiVersion(); return null; }
-function presentation(destination: 'calendar' | 'week' = 'calendar') {
+function presentation(destination: 'calendar' | 'week' = 'calendar', routeKey: string = destination, onWeekRoot?: () => void) {
   return <SafeAreaProvider initialMetrics={{ frame: { x: 0, y: 0, width: 360, height: 800 }, insets: { top: 24, bottom: 24, left: 0, right: 0 } }}>
-    <LanguageProvider><UiVersionProvider><PlanningFlowProvider accessToken="token-a" athleteIdentity="athlete-a"><PlanningPresentationProvider><Probe /><PlanningBoundary destination={destination}
+    <LanguageProvider><UiVersionProvider><PlanningFlowProvider accessToken="token-a" athleteIdentity="athlete-a"><PlanningPresentationProvider><Probe /><PlanningBoundary key={routeKey} destination={destination} onWeekRoot={onWeekRoot}
       onSignOut={jest.fn(async () => undefined)} onBackToOnboarding={jest.fn()} onOpenActivities={jest.fn()}
       onOpenCheckIn={jest.fn()} onOpenIntegrations={jest.fn()} onOpenProfile={jest.fn()} onOpenZoneProfile={jest.fn()} /></PlanningPresentationProvider></PlanningFlowProvider>
     </UiVersionProvider></LanguageProvider>
@@ -227,6 +227,27 @@ test('a dragged move with warnings opens the review for that session, and cancel
   expect(flow.pendingMove).toBeNull(); expect(flow.plan).toBe(activePlan);
   expect(within(view.getByTestId('calendar-day-2026-10-07')).getByTestId(`calendar-workout-${workout.id}`)).toBeTruthy();
   expect(api.movePlannedWorkout).not.toHaveBeenCalled();
+});
+
+test('Calendar can review or cancel a pending move after its screen remounts', async () => {
+  const view = await enterCalendar();
+  const validation = deferred<{ valid_for_generated_schedule: boolean; warnings: typeof warning[] }>();
+  jest.mocked(api.validatePlanLayout).mockReturnValue(validation.promise);
+  // A drag starts this check without mounting the move chooser first.
+  await act(() => flow.requestWorkoutMove(workout, '2026-10-10'));
+  expect(api.validatePlanLayout).toHaveBeenCalledTimes(1);
+  expect(view.getByRole('button', { name: 'Back to Week' })).toBeDisabled();
+
+  const onWeekRoot = jest.fn();
+  await view.rerender(presentation('calendar', 'restored-calendar', onWeekRoot));
+  await act(() => validation.resolve({ valid_for_generated_schedule: false, warnings: [warning] }));
+  await view.findByRole('header', { name: 'Review this move' });
+  await fireEvent.press(view.getAllByRole('button', { name: 'Cancel' })[1]);
+
+  expect(flow.pendingMove).toBeNull();
+  expect(api.movePlannedWorkout).not.toHaveBeenCalled();
+  await fireEvent.press(view.getByRole('button', { name: 'Back to Week' }));
+  expect(onWeekRoot).toHaveBeenCalledTimes(1);
 });
 
 test('releasing a session on its own day or outside the week does not ask the server anything', async () => {

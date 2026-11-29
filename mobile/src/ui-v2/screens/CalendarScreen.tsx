@@ -23,13 +23,14 @@ import { Text } from '../primitives/Text';
 import { colors, layout, space } from '../tokens';
 import type { CalendarViewModel } from '../utils/calendarViewModel';
 
-export function CalendarScreen({ model, mode, anchor, loading, error, onModeChange, onMove, onToday, onSelectDate, onRetry, onOpenWorkout, onMoveWorkout, drag, onBack, onProfile, controls, scrollProps }: {
+export function CalendarScreen({ model, mode, anchor, loading, error, onModeChange, onMove, onToday, onSelectDate, onRetry, onOpenWorkout, onMoveWorkout, drag, onBack, backDisabled, onProfile, controls, scrollProps }: {
   model: CalendarViewModel; mode: CalendarMode; anchor: string; loading: boolean; error: string | null;
   onModeChange: (mode: CalendarMode) => void; onMove: (direction: -1 | 1) => void; onToday: () => void;
   onSelectDate: (date: string) => void; onRetry: () => void; onOpenWorkout: (id: string) => void; onBack: () => void;
   onMoveWorkout?: (id: string) => (() => void) | undefined;
   drag?: WeekDrag;
   controls?: ReactNode; scrollProps?: ScrollViewProps;
+  backDisabled?: boolean;
   onProfile?: () => void;
 }) {
   const { locale, t } = useLanguage();
@@ -41,12 +42,12 @@ export function CalendarScreen({ model, mode, anchor, loading, error, onModeChan
     <Animated.ScrollView ref={scroll.ref} testID="calendar-scroll" {...scrollProps} scrollEnabled={!dragging}
       onContentSizeChange={onContentSizeChange} style={styles.scroll} contentContainerStyle={styles.content}>
       {studioPresentation ? <Masthead title={t('calendar.title')}
-        leading={<HeaderAction label={t('week.return')} onPress={onBack} />}
+        leading={<HeaderAction label={t('week.return')} onPress={onBack} disabled={backDisabled} />}
         trailing={onProfile ? <ProfileAction label={t('planning.profile')} onPress={onProfile} /> : undefined}>
         <Text variant="supporting" tone="textMuted">{t('calendar.approvedOnly')}</Text>
       </Masthead> : <View style={styles.header}>
         <View style={[styles.utility, stacked && styles.stackedUtility]}>
-          <HeaderAction label={t('week.return')} onPress={onBack} />
+          <HeaderAction label={t('week.return')} onPress={onBack} disabled={backDisabled} />
           {onProfile ? <ProfileAction label={t('planning.profile')} onPress={onProfile} /> : null}
         </View>
         <View style={styles.titleRegion}>

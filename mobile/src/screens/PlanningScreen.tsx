@@ -659,14 +659,16 @@ export function PlanningBoundary(props: Omit<PlanningScreenProps, 'accessToken' 
     if (active && calendarOpen) ensureCalendarRange(fromDate, toDate);
   }, [active, calendarOpen, fromDate, toDate, ensureCalendarRange]);
   // A dragged session goes through the same server check as the move screen. A
-  // move without warnings is applied directly; warnings or a failure open the move
-  // screen for this session so the athlete reviews them there.
+  // move without warnings is applied directly. A pending review belongs to the
+  // shared flow so Calendar can show it again after remounting.
+  const calendarMoveReview = calendarOpen && calendarVersion === 'v2' ? flow.pendingMove : null;
+  const moveTaskWorkoutId = moveWorkoutId ?? calendarMoveReview?.workout.id;
   const draggedMove = useRef<string | null>(null);
   useEffect(() => {
     const id = draggedMove.current;
     if (!id || flow.busy) return;
     draggedMove.current = null;
-    if (flow.pendingMove?.workout.id === id || (!flow.pendingMove && flow.error)) setMoveWorkoutId(id);
+    if (!flow.pendingMove && flow.error) setMoveWorkoutId(id);
   }, [flow.busy, flow.pendingMove, flow.error, setMoveWorkoutId]);
   const dragWeekStart = flow.plan?.revision_state === 'active' ? flow.plan.week_start : null;
   const dragDates = useMemo(() => dragWeekStart
@@ -747,7 +749,7 @@ export function PlanningBoundary(props: Omit<PlanningScreenProps, 'accessToken' 
       })}
       mode={calendarNavigation.mode} anchor={calendarNavigation.anchor} loading={calendar.calendarLoading} error={flow.error}
       onModeChange={calendarNavigation.changeMode} onMove={calendarNavigation.move} onToday={calendarNavigation.goToday}
-      onSelectDate={calendarNavigation.selectDate} onRetry={() => loadCalendarRange(fromDate, toDate)} onBack={returnToWeek}
+      onSelectDate={calendarNavigation.selectDate} onRetry={() => loadCalendarRange(fromDate, toDate)} onBack={returnToWeek} backDisabled={locked}
       onProfile={props.destination === 'calendar' ? props.onOpenProfile : undefined}
       onOpenWorkout={(id) => { const workout = calendar.calendarWorkouts.find((item) => item.id === id); if (workout) setDetailWorkout(workout); }}
       onMoveWorkout={id => {
@@ -797,7 +799,7 @@ export function PlanningBoundary(props: Omit<PlanningScreenProps, 'accessToken' 
           onOpenCalendar={() => { if (props.onCalendarRoot && rootVersion === 'v2') { props.onCalendarRoot(); return; } setCalendarVersion(effectiveVersion('calendar')); flow.openCalendar(); }}
           prepareWeek={task === 'prepare'} versionControl={controls}
           taskBack={rootVersion === 'v2' && task ? <V2Button variant="tertiary" label={t('week.return')} disabled={locked} onPress={returnToWeek} /> : null} />}
-    {moveWorkoutId ? <PlanningWorkoutMoveTask key={moveWorkoutId} workoutId={moveWorkoutId} onClose={() => setMoveWorkoutId(null)} controls={controls} /> : null}
+    {moveTaskWorkoutId ? <PlanningWorkoutMoveTask key={moveTaskWorkoutId} workoutId={moveTaskWorkoutId} onClose={() => setMoveWorkoutId(null)} controls={controls} /> : null}
     <WorkoutDetailBoundary workout={detailWorkout} onClose={() => setDetailWorkout(null)} />
   </View>;
 }

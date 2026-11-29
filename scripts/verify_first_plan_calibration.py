@@ -1,4 +1,4 @@
-"""Reproduce the first-plan calibration regression on start23-dev only.
+"""Reproduce the first-plan calibration regression on the dedicated test project.
 
 Creates exactly one disposable athlete through the normal API lifecycle, verifies
 private provenance locally without logging load, then reads the hosted swipe deck.
@@ -25,11 +25,11 @@ from r6_real_token_security import (
     load_env,
     require_status,
 )
+from verification_target import require_test_project
 
 ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT / "backend"))
 API = "https://r6-api-r6-staging.up.railway.app"
-DB = "https://isfumhgqphieoayqahjv.supabase.co"
 WEEK = date(2026, 10, 5)
 
 
@@ -38,7 +38,7 @@ def main() -> None:
     parser.add_argument("--env-file", required=True, type=Path)
     args = parser.parse_args()
     env = load_env(args.env_file)
-    assert env["START23_SUPABASE_URL"].rstrip("/") == DB
+    db = require_test_project(env["START23_SUPABASE_URL"])
     public = env["START23_SUPABASE_PUBLISHABLE_KEY"]
     secret = env["START23_SUPABASE_SECRET_KEY"]
     purpose = "first-plan-calibration-" + secrets.token_hex(10)
@@ -64,7 +64,7 @@ def main() -> None:
     try:
         created = require_status(
             call(
-                DB,
+                db,
                 "POST",
                 "/auth/v1/admin/users",
                 api_key=secret,
@@ -82,7 +82,7 @@ def main() -> None:
         auth_id = created["id"]
         signed = require_status(
             call(
-                DB,
+                db,
                 "POST",
                 "/auth/v1/token?grant_type=password",
                 api_key=public,
@@ -229,7 +229,7 @@ def main() -> None:
             settings = Settings(
                 _env_file=None,
                 environment="local",
-                supabase_url=DB,
+                supabase_url=db,
                 supabase_publishable_key=public,
                 supabase_secret_key=secret,
                 openai_api_key="",
@@ -332,7 +332,7 @@ def main() -> None:
                 Settings(
                     _env_file=None,
                     environment="local",
-                    supabase_url=DB,
+                    supabase_url=db,
                     supabase_publishable_key=public,
                     supabase_secret_key=secret,
                     openai_api_key="",
@@ -364,7 +364,7 @@ def main() -> None:
         if auth_id is not None:
             owner = require_status(
                 call(
-                    DB,
+                    db,
                     "GET",
                     "/auth/v1/admin/users/" + auth_id,
                     api_key=secret,
@@ -378,7 +378,7 @@ def main() -> None:
             if token is not None:
                 require_status(
                     call(
-                        DB,
+                        db,
                         "POST",
                         "/auth/v1/logout?scope=global",
                         api_key=public,
@@ -387,9 +387,9 @@ def main() -> None:
                     {200, 204},
                     "revoke sessions",
                 )
-            assert delete_user(DB, secret, auth_id)
+            assert delete_user(db, secret, auth_id)
             absent = call(
-                DB,
+                db,
                 "GET",
                 "/auth/v1/admin/users/" + auth_id,
                 api_key=secret,

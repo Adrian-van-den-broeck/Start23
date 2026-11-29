@@ -54,6 +54,8 @@ import { translate } from '../i18n/runtime';
 
 type Props = {
   accessToken: string;
+  /** Discipline whose calibration the athlete just chose; opens on its tab. */
+  initialDiscipline?: Discipline;
   onBack: () => void;
   onSignOut: () => Promise<void>;
 };
@@ -135,6 +137,12 @@ const reasonLabels: Partial<Record<string, TranslationKey>> = {
   test_segment_incomplete: 'calibration.reason.testSegmentIncomplete',
   interrupted: 'calibration.reason.interrupted',
   pace_rounding_rule_not_approved: 'calibration.reason.paceRoundingNotApproved',
+  calibration_observation_incomplete: 'calibration.reason.observationIncomplete',
+  unstable_execution: 'calibration.reason.unstableExecution',
+  threshold_not_above_zone_2: 'calibration.reason.thresholdNotAboveZone2',
+  test_time_missing: 'calibration.reason.testTimeMissing',
+  pace_relationship_invalid: 'calibration.reason.paceRelationshipInvalid',
+  effort_below_protocol: 'calibration.reason.effortBelowProtocol',
 };
 
 const confidenceLabels: Partial<Record<string, TranslationKey>> = {
@@ -336,7 +344,7 @@ function objectiveMetricsPresent(draft: SegmentDraft): boolean {
   ].some((value) => value.trim() !== '');
 }
 
-export function CalibrationScreen({ accessToken, onBack, onSignOut }: Props) {
+export function CalibrationScreen({ accessToken, initialDiscipline, onBack, onSignOut }: Props) {
   const { t, locale } = useLanguage();
   const [setups, setSetups] = useState<DisciplineSetup[]>([]);
   const [protocols, setProtocols] = useState<Record<string, CalibrationProtocol>>(
@@ -397,9 +405,12 @@ export function CalibrationScreen({ accessToken, onBack, onSignOut }: Props) {
     setThresholdDecisions(status.threshold_decisions);
     setSelectedProtocolId((current) => {
       if (current && protocolMap[current]) return current;
-      return currentSetups[0]?.protocol_id ?? null;
+      const chosen = currentSetups.find(
+        (setup) => setup.discipline === initialDiscipline,
+      );
+      return (chosen ?? currentSetups[0])?.protocol_id ?? null;
     });
-  }, [accessToken]);
+  }, [accessToken, initialDiscipline]);
 
   useEffect(() => {
     let mounted = true;

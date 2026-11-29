@@ -1,6 +1,6 @@
 import { render as baseRender } from '@testing-library/react-native';
 import type { ZoneMetricKind, ZoneProfileSnapshot } from '../../api/types';
-import { ZoneProfileValues } from './ZoneVisuals';
+import { ZoneProfileValues, ZoneTable } from './ZoneVisuals';
 import type { ReactElement } from 'react';
 import { LanguageProvider } from '../../i18n/LanguageProvider';
 
@@ -75,6 +75,16 @@ test.each([
   expect(screen.getAllByText(value)).toHaveLength(2);
   expect(screen.getByText('open – ' + value)).toBeTruthy();
   expect(screen.getByText('Zelf ingevuld · Zonemodel 1.0')).toBeTruthy();
+});
+
+test.each([
+  ['run_threshold_pace_seconds_per_km', '260', '4:20 /km'],
+  ['swim_css_seconds_per_100m', '103', '103 sec/100 m'],
+  ['run_lthr_bpm', '146', '146 bpm'],
+] as const)('a zero %s boundary from the zone model reads as open', async (kind, upper, shown) => {
+  const table = await render(<ZoneTable boundaries={[{ zone_number: 5, lower_value: '0', upper_value: upper }]} metricKind={kind} />);
+  expect(table.getByText('open – ' + shown)).toBeTruthy();
+  expect(table.queryByText(/ongeldig tempo|^0 /)).toBeNull();
 });
 
 test('a numeric-free profile never invents a threshold or zone table', async () => {

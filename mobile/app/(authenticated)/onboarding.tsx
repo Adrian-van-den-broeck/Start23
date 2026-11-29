@@ -23,7 +23,9 @@ export default function OnboardingRoute() {
       accessToken={session.access_token}
       active={active}
       takeOnboardingSnapshot={takeOnboardingSnapshot}
-      onOpenCalibration={() => router.push('/tests' as Href)}
+      onOpenCalibration={(discipline) =>
+        router.push((discipline ? `/tests?discipline=${discipline}` : '/tests') as Href)
+      }
       onOpenPlanning={openPlanning}
       onSignOut={signOut}
     />
