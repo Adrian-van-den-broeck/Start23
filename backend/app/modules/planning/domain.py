@@ -10,6 +10,7 @@ from uuid import UUID
 from zoneinfo import ZoneInfo
 
 from app.modules.physiology.anti_stack import (
+    AntiStackViolation,
     ScheduledWorkout,
     find_anti_stack_violations,
 )
@@ -1148,6 +1149,25 @@ def canonical_schedule_instant(
     return datetime.combine(scheduled_date, time(hour=12), ZoneInfo(timezone_name))
 
 
+def week_spacing_violations(
+    workouts: tuple[ScheduledWorkout, ...],
+    neighbours: tuple[ScheduledWorkout, ...] = (),
+) -> tuple[AntiStackViolation, ...]:
+    """Return BR-006 violations that involve at least one of this week's sessions.
+
+    ``neighbours`` are approved sessions from the adjacent weeks. They count
+    toward the elapsed interval, so a Sunday and the following Monday are
+    compared, but a conflict between two neighbours is not this week's to fix.
+    Neighbour identifiers must not collide with this week's identifiers.
+    """
+    own = {workout.workout_id for workout in workouts}
+    return tuple(
+        violation
+        for violation in find_anti_stack_violations((*neighbours, *workouts))
+        if violation.earlier_workout_id in own or violation.later_workout_id in own
+    )
+
+
 def schedule_workouts(
     *,
     selected: tuple[SelectedWorkout, ...],
@@ -1156,13 +1176,15 @@ def schedule_workouts(
     timezone_name: str,
     fixed_template_dates: Mapping[UUID, date] | None = None,
     fixed_occurrence_dates: Mapping[UUID, date] | None = None,
+    neighbours: tuple[ScheduledWorkout, ...] = (),
 ) -> tuple[ProposedWorkout, ...]:
     """Place deterministic snapshots on explicit athlete-local dates.
 
     Available dates describe when the athlete can train, not a one-workout-per-
     day capacity. Automatic placement spreads workouts as evenly as possible;
     constrained availability and explicit fixed placements may consolidate
-    multiple workouts on one date.
+    multiple workouts on one date. High-intensity spacing also counts the
+    approved ``neighbours`` from the adjacent weeks.
     """
     if not available_dates:
         raise PlanningConstraintError(
@@ -1282,7 +1304,7 @@ def schedule_workouts(
                 occurrence_id=workout.occurrence_id,
             )
             candidate = (*assigned, proposal)
-            violations = find_anti_stack_violations(
+            violations = week_spacing_violations(
                 tuple(
                     ScheduledWorkout(
                         workout_id=str(item.occurrence_id or item.snapshot.template_id),
@@ -1294,7 +1316,8 @@ def schedule_workouts(
                         ),
                     )
                     for item in candidate
-                )
+                ),
+                neighbours,
             )
             if violations:
                 continue
@@ -1342,6 +1365,7 @@ def _schedule_is_feasible(
     week_start: date,
     available_dates: tuple[date, ...],
     timezone_name: str,
+    neighbours: tuple[ScheduledWorkout, ...] = (),
 ) -> bool:
     try:
         schedule_workouts(
@@ -1352,6 +1376,7 @@ def _schedule_is_feasible(
             available_dates=available_dates,
             week_start=week_start,
             timezone_name=timezone_name,
+            neighbours=neighbours,
         )
     except PlanningConstraintError:
         return False
@@ -1377,8 +1402,13 @@ def build_weekly_plan(
     fixed_occurrence_dates: Mapping[UUID, date] | None = None,
     maintenance_active: bool = False,
     onboarding_baseline: StartingBaseline | None = None,
+    neighbours: tuple[ScheduledWorkout, ...] = (),
 ) -> WeeklyPlanDraft:
-    """Build a deterministic, TSS-private plan ready to remain pending."""
+    """Build a deterministic, TSS-private plan ready to remain pending.
+
+    ``neighbours`` are the approved sessions of the adjacent weeks that can
+    affect high-intensity spacing across the week boundary.
+    """
     has_prior_approved_plan = any(
         sample.has_prior_approved_plan for sample in prior_loads
     )
@@ -1648,6 +1678,7 @@ def build_weekly_plan(
                     week_start=week_start,
                     available_dates=available_dates,
                     timezone_name=timezone_name,
+                    neighbours=neighbours,
                 )
             )
             if target.phase is TrainingPhase.BUILD
@@ -1661,6 +1692,7 @@ def build_weekly_plan(
         timezone_name=timezone_name,
         fixed_template_dates=fixed_dates,
         fixed_occurrence_dates=fixed_occurrence_dates,
+        neighbours=neighbours,
     )
     timed_intensities = tuple(
         intensity
@@ -1814,9 +1846,13 @@ def validate_manual_schedule(
     *,
     workouts: tuple[ScheduledWorkout, ...],
     moved_workout_id: str | None,
+    neighbours: tuple[ScheduledWorkout, ...] = (),
 ) -> tuple[PlanningWarning, ...]:
-    """Reject hard spacing violations for generated and direct placements."""
-    violations = find_anti_stack_violations(workouts)
+    """Reject hard spacing violations for generated and direct placements.
+
+    Approved sessions in the adjacent weeks count as ``neighbours``.
+    """
+    violations = week_spacing_violations(workouts, neighbours)
     if any(
         moved_workout_id is None
         or moved_workout_id
@@ -1828,6 +1864,33 @@ def validate_manual_schedule(
             "High-intensity workouts need more time between sessions.",
         )
     return ()
+
+
+def availability_warnings(
+    *,
+    moved_dates: Collection[date],
+    available_dates: Collection[date] | None,
+) -> tuple[PlanningWarning, ...]:
+    """Soft warning for athlete moves onto dates outside confirmed availability.
+
+    Shared by the move preview and the move itself, so the athlete reviews the
+    same warning before the change that the committed revision records.
+    Without recorded availability there is nothing to compare against.
+    """
+    if available_dates is None or all(
+        moved in available_dates for moved in moved_dates
+    ):
+        return ()
+    return (
+        PlanningWarning(
+            rule_id=RuleId.SOFT_BOUNDARIES,
+            code="outside_confirmed_availability",
+            message=(
+                "This athlete move falls outside the available dates "
+                "confirmed for the plan."
+            ),
+        ),
+    )
 
 
 def as_utc(value: datetime) -> datetime:

@@ -17,9 +17,9 @@ from app.modules.coach.context import (
 
 def _facts() -> CheckInContextFacts:
     return CheckInContextFacts(
-        week_start=date(2026, 8, 31),
+        week_start=date(2026, 11, 30),
         timezone="Europe/Amsterdam",
-        athlete_text="Woensdag kan ik niet en ik ben behoorlijk moe.",
+        athlete_text="Zaterdag kan ik niet trainen. Ik ben licht vermoeid.",
     )
 
 
@@ -29,6 +29,9 @@ def test_context_coach_uses_strict_non_retained_output_without_tools() -> None:
     def handler(request: httpx.Request) -> httpx.Response:
         nonlocal captured
         captured = request
+        schema = json.loads(request.content)["text"]["format"]["schema"]
+        if set(schema["required"]) != set(schema["properties"]):
+            return httpx.Response(400)
         return httpx.Response(
             200,
             json={
@@ -40,9 +43,9 @@ def test_context_coach_uses_strict_non_retained_output_without_tools() -> None:
                                 "type": "output_text",
                                 "text": json.dumps(
                                     {
-                                        "blocked_dates": ["2026-09-02"],
-                                        "fatigue_level": "high",
-                                        "missed_workout_reasons": ["fatigue"],
+                                        "blocked_dates": ["2026-12-05"],
+                                        "fatigue_level": "low",
+                                        "missed_workout_reasons": [],
                                         "possible_injury_disciplines": [],
                                         "agenda_context": [],
                                         "clarifying_questions": [],
@@ -62,7 +65,8 @@ def test_context_coach_uses_strict_non_retained_output_without_tools() -> None:
                 client=client,
             )
             candidate = await coach.extract(_facts())
-            assert candidate.blocked_dates == (date(2026, 9, 2),)
+            assert candidate.blocked_dates == (date(2026, 12, 5),)
+            assert candidate.fatigue_level == "low"
 
     asyncio.run(exercise())
 
@@ -70,8 +74,10 @@ def test_context_coach_uses_strict_non_retained_output_without_tools() -> None:
     body = json.loads(captured.content)
     assert body["store"] is False
     assert body["text"]["format"]["strict"] is True
+    fatigue = body["text"]["format"]["schema"]["properties"]["fatigue_level"]
+    assert {"type": "null"} in fatigue["anyOf"]
     assert "tools" not in body
-    assert json.loads(body["input"])["athlete_text"].startswith("Woensdag")
+    assert json.loads(body["input"])["athlete_text"] == _facts().athlete_text
 
 
 def test_context_coach_rejects_refusal() -> None:

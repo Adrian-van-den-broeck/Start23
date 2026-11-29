@@ -26,8 +26,10 @@ insert into h01_tap_results (result) select results_eq(
     ('start23_bike_ftp_30min_v1', 'bike', 'field_test', 'historical_read_only'),
     ('start23_run_threshold_30min_v1', 'run', 'field_test', 'historical_read_only'),
     ('start23_swim_css_400_200_v1', 'swim', 'field_test', 'current_selectable'),
-    ('start23_week1_bike_calibration_v1', 'bike', 'submaximal_calibration', 'current_selectable'),
-    ('start23_week1_run_calibration_v1', 'run', 'submaximal_calibration', 'current_selectable'),
+    ('start23_week1_bike_calibration_v1', 'bike', 'submaximal_calibration', 'historical_read_only'),
+    ('start23_week1_bike_calibration_v2', 'bike', 'submaximal_calibration', 'current_selectable'),
+    ('start23_week1_run_calibration_v1', 'run', 'submaximal_calibration', 'historical_read_only'),
+    ('start23_week1_run_calibration_v2', 'run', 'submaximal_calibration', 'current_selectable'),
     ('start23_week1_swim_calibration_v1', 'swim', 'submaximal_calibration', 'current_selectable')$q$,
   'current/selectable and historical/read-only classifications are exact'
 );
@@ -66,9 +68,15 @@ insert into h01_tap_results (result) select ok(
     'start23_week1_swim_calibration_v1', 'swim', 'submaximal_calibration'
   )
   and private.is_current_calibration_protocol(
+    'start23_week1_bike_calibration_v2', 'bike', 'submaximal_calibration'
+  )
+  and not private.is_current_calibration_protocol(
     'start23_week1_bike_calibration_v1', 'bike', 'submaximal_calibration'
   )
   and private.is_current_calibration_protocol(
+    'start23_week1_run_calibration_v2', 'run', 'submaximal_calibration'
+  )
+  and not private.is_current_calibration_protocol(
     'start23_week1_run_calibration_v1', 'run', 'submaximal_calibration'
   )
   and private.is_current_calibration_protocol(
@@ -177,7 +185,7 @@ insert into h01_tap_results (result) select lives_ok(
   $q$select public.save_discipline_zone_setup(jsonb_build_object(
     'discipline', 'run', 'setup_route', 'calibration_week',
     'guidance_mode', 'heart_rate', 'setup_status', 'calibration_pending',
-    'protocol_id', 'start23_week1_run_calibration_v1',
+    'protocol_id', 'start23_week1_run_calibration_v2',
     'pool_length_meters', null, 'threshold_status', 'unknown',
     'zone_status', 'unknown', 'source', 'week1_calibration',
     'validation_status', 'not_assessed', 'confidence', 'not_assessed',
@@ -189,7 +197,7 @@ insert into h01_tap_results (result) select lives_ok(
   $q$select public.save_discipline_zone_setup(jsonb_build_object(
     'discipline', 'bike', 'setup_route', 'calibration_week',
     'guidance_mode', 'combined', 'setup_status', 'calibration_pending',
-    'protocol_id', 'start23_week1_bike_calibration_v1',
+    'protocol_id', 'start23_week1_bike_calibration_v2',
     'pool_length_meters', null, 'threshold_status', 'unknown',
     'zone_status', 'unknown', 'source', 'week1_calibration',
     'validation_status', 'not_assessed', 'confidence', 'not_assessed',
@@ -216,7 +224,7 @@ select public.save_calibration_observation(
   jsonb_build_object(
     'activity_id', 'c0110000-0000-0000-0000-000000000001',
     'planned_workout_id', null,
-    'protocol_id', 'start23_week1_run_calibration_v1',
+    'protocol_id', 'start23_week1_run_calibration_v2',
     'discipline', 'run', 'segment_id', 'warmup',
     'performed_at', '2026-09-14T08:00:00Z', 'completed', true,
     'interrupted', false, 'quality_status', 'sufficient', 'target_rpe', 3,
@@ -228,7 +236,7 @@ select public.save_calibration_observation(
   jsonb_build_object(
     'activity_id', 'c0110000-0000-0000-0000-000000000002',
     'planned_workout_id', null,
-    'protocol_id', 'start23_week1_bike_calibration_v1',
+    'protocol_id', 'start23_week1_bike_calibration_v2',
     'discipline', 'bike', 'segment_id', 'warmup',
     'performed_at', '2026-09-14T09:00:00Z', 'completed', true,
     'interrupted', false, 'quality_status', 'sufficient', 'target_rpe', 3,
@@ -280,6 +288,19 @@ insert into h01_tap_results (result) select throws_ok(
   'authenticated setup cannot configure a historical field test'
 );
 insert into h01_tap_results (result) select throws_ok(
+  $q$select public.save_discipline_zone_setup(jsonb_build_object(
+    'discipline', 'run', 'setup_route', 'calibration_week',
+    'guidance_mode', 'heart_rate', 'setup_status', 'calibration_pending',
+    'protocol_id', 'start23_week1_run_calibration_v1',
+    'pool_length_meters', null, 'threshold_status', 'unknown',
+    'zone_status', 'unknown', 'source', 'week1_calibration',
+    'validation_status', 'not_assessed', 'confidence', 'not_assessed',
+    'known_thresholds', '[]'::jsonb, 'known_zone_profiles', '[]'::jsonb
+  ))$q$,
+  '23514', 'historical calibration protocol is read-only',
+  'authenticated setup cannot configure the superseded run calibration v1'
+);
+insert into h01_tap_results (result) select throws_ok(
   $q$select public.create_validation_test_proposal(jsonb_build_object(
     'discipline', 'run',
     'protocol_id', 'start23_run_threshold_30min_v1',
@@ -321,7 +342,7 @@ select public.save_calibration_evaluation(
   'c0100000-0000-0000-0000-000000000001',
   jsonb_build_object(
     'activity_id', 'c0110000-0000-0000-0000-000000000001',
-    'protocol_id', 'start23_week1_run_calibration_v1', 'discipline', 'run',
+    'protocol_id', 'start23_week1_run_calibration_v2', 'discipline', 'run',
     'ruleset_version', 'phase-13-joren-ruleset-1',
     'status', 'insufficient_data', 'threshold_status', 'unknown',
     'zone_status', 'unknown', 'confidence', 'not_assessed',
@@ -335,7 +356,7 @@ select public.save_calibration_evaluation(
   'c0100000-0000-0000-0000-000000000001',
   jsonb_build_object(
     'activity_id', 'c0110000-0000-0000-0000-000000000002',
-    'protocol_id', 'start23_week1_bike_calibration_v1', 'discipline', 'bike',
+    'protocol_id', 'start23_week1_bike_calibration_v2', 'discipline', 'bike',
     'ruleset_version', 'phase-13-joren-ruleset-1',
     'status', 'insufficient_data', 'threshold_status', 'unknown',
     'zone_status', 'unknown', 'confidence', 'not_assessed',

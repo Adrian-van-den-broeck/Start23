@@ -50,12 +50,14 @@ from app.modules.calibration.schemas import (
 )
 from app.modules.physiology.models import Discipline, RulesetVersion, TrainingZone
 from app.modules.physiology.rpe_zones import rpe_zone, zone_for_rpe_range
+from app.modules.physiology.two_anchor import VERSION as TWO_ANCHOR_VERSION
 from app.modules.physiology.zones import (
     ZONE_MODEL_VERSION,
     CalculatedZoneMetricProfile,
     ZoneBoundary,
     ZoneMetric,
     ZoneSourceQuality,
+    calculate_two_anchor_zone_profile,
     calculate_zone_profiles,
     validate_zone_profile,
 )
@@ -80,8 +82,8 @@ _GUIDANCE_BY_DISCIPLINE = {
 }
 _CALIBRATION_PROTOCOL_BY_DISCIPLINE = {
     Discipline.SWIM: "start23_week1_swim_calibration_v1",
-    Discipline.BIKE: "start23_week1_bike_calibration_v1",
-    Discipline.RUN: "start23_week1_run_calibration_v1",
+    Discipline.BIKE: "start23_week1_bike_calibration_v2",
+    Discipline.RUN: "start23_week1_run_calibration_v2",
 }
 
 
@@ -727,19 +729,23 @@ class CalibrationService:
             raise CalibrationDomainError(
                 "Only a pending calibration threshold can be confirmed."
             )
-        profiles = calculate_zone_profiles(
-            tuple(
-                ZoneMetric(
-                    discipline=evaluation.discipline,
-                    kind=threshold.metric_kind,
-                    value=threshold.value,
-                )
-                for threshold in evaluation.thresholds
-            ),
-            zone_model_version=RulesetVersion(
-                evaluation.zone_model_version or ZONE_MODEL_VERSION.value
-            ),
+        metrics = tuple(
+            ZoneMetric(
+                discipline=evaluation.discipline,
+                kind=threshold.metric_kind,
+                value=threshold.value,
+            )
+            for threshold in evaluation.thresholds
         )
+        if evaluation.zone_model_version == TWO_ANCHOR_VERSION.value:
+            profiles = self._two_anchor_profiles(evaluation, metrics)
+        else:
+            profiles = calculate_zone_profiles(
+                metrics,
+                zone_model_version=RulesetVersion(
+                    evaluation.zone_model_version or ZONE_MODEL_VERSION.value
+                ),
+            )
         profile_values = self._zone_profile_values(profiles)
         fingerprint = _fingerprint(
             {
@@ -775,6 +781,50 @@ class CalibrationService:
         return self._threshold_decision_response(
             {"zone_proposal_state": "pending", **saved}
         )
+
+    @staticmethod
+    def _two_anchor_profiles(
+        evaluation: CalibrationEvaluationResponse,
+        metrics: tuple[ZoneMetric, ...],
+    ) -> tuple[CalculatedZoneMetricProfile, ...]:
+        """Recalculate from the stored LTHR and the stored Zone 2 anchor.
+
+        The Zone 2 anchor is persisted as Zone 2's upper bound. Recalculating
+        it through the versioned model rejects any tampered stored profile.
+        """
+        if len(metrics) != 1 or len(evaluation.zone_profiles) != 1:
+            raise CalibrationDomainError(
+                "A two-anchor calibration needs exactly one threshold profile."
+            )
+        stored = evaluation.zone_profiles[0]
+        zone_2 = next(
+            (boundary for boundary in stored.boundaries if boundary.zone_number == 2),
+            None,
+        )
+        if (
+            stored.metric_kind is not metrics[0].kind
+            or stored.source_value != metrics[0].value
+            or zone_2 is None
+            or zone_2.upper_value is None
+            or zone_2.upper_value != zone_2.upper_value.to_integral_value()
+        ):
+            raise CalibrationDomainError(
+                "The stored two-anchor profile does not match its threshold."
+            )
+        profile = calculate_two_anchor_zone_profile(
+            metrics[0], zone_2_upper=int(zone_2.upper_value)
+        )
+        if tuple(
+            (boundary.zone.value, boundary.lower, boundary.upper)
+            for boundary in profile.boundaries
+        ) != tuple(
+            (boundary.zone_number, boundary.lower_value, boundary.upper_value)
+            for boundary in stored.boundaries
+        ):
+            raise CalibrationDomainError(
+                "The stored two-anchor profile does not match its threshold."
+            )
+        return (profile,)
 
     async def reject_threshold(
         self,

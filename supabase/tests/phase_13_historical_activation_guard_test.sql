@@ -77,21 +77,22 @@ insert into h01_activation_specs values
     'c0200000-0000-0000-0000-000000000001',
     'c0210000-0000-0000-0000-000000000001',
     'c0220000-0000-0000-0000-000000000001',
-    'start23_run_threshold_30min_v1', 'run',
-    'start23-calibration-ruleset-v2', 'start23-zone-model-1.0',
-    'reviewed_field_threshold', 'warmup',
-    'run_threshold_pace_seconds_per_km', 300,
-    '[{"metric_kind":"run_threshold_pace_seconds_per_km","source_value":"300","is_primary":true,"boundary_source":"model_derived","zone_model_version":"start23-zone-model-1.0","boundaries":[{"zone_number":1,"lower_value":"385","upper_value":null},{"zone_number":2,"lower_value":"341","upper_value":"385"},{"zone_number":3,"lower_value":"316","upper_value":"341"},{"zone_number":4,"lower_value":"294","upper_value":"316"},{"zone_number":5,"lower_value":"0","upper_value":"294"}]}]'::jsonb
+    'start23_week1_run_calibration_v1', 'run',
+    'phase-13-joren-ruleset-1', 'phase-13-joren-ruleset-1',
+    'submaximal_calibration_estimate', 'comfortable_20min',
+    'run_lthr_bpm', 168,
+    '[{"metric_kind":"run_lthr_bpm","source_value":"168","is_primary":true,"boundary_source":"model_derived","zone_model_version":"phase-13-joren-ruleset-1","boundaries":[{"zone_number":1,"lower_value":null,"upper_value":"137"},{"zone_number":2,"lower_value":"138","upper_value":"150"},{"zone_number":3,"lower_value":"151","upper_value":"160"},{"zone_number":4,"lower_value":"161","upper_value":"168"},{"zone_number":5,"lower_value":"169","upper_value":null}]}]'::jsonb
   ),
   (
     'historical_bike',
     'c0200000-0000-0000-0000-000000000002',
     'c0210000-0000-0000-0000-000000000002',
     'c0220000-0000-0000-0000-000000000002',
-    'start23_bike_ftp_30min_v1', 'bike',
-    'start23-calibration-ruleset-v2', 'start23-zone-model-1.0',
-    'reviewed_field_threshold', 'warmup', 'bike_ftp_watts', 250,
-    '[{"metric_kind":"bike_ftp_watts","source_value":"250","is_primary":true,"boundary_source":"model_derived","zone_model_version":"start23-zone-model-1.0","boundaries":[{"zone_number":1,"lower_value":"0","upper_value":"140"},{"zone_number":2,"lower_value":"140","upper_value":"190"},{"zone_number":3,"lower_value":"190","upper_value":"228"},{"zone_number":4,"lower_value":"228","upper_value":"265"},{"zone_number":5,"lower_value":"265","upper_value":null}]}]'::jsonb
+    'start23_week1_bike_calibration_v1', 'bike',
+    'phase-13-joren-ruleset-1', 'phase-13-joren-ruleset-1',
+    'submaximal_calibration_estimate', 'comfortable_20min',
+    'bike_threshold_heart_rate_bpm', 160,
+    '[{"metric_kind":"bike_threshold_heart_rate_bpm","source_value":"160","is_primary":true,"boundary_source":"model_derived","zone_model_version":"phase-13-joren-ruleset-1","boundaries":[{"zone_number":1,"lower_value":null,"upper_value":"130"},{"zone_number":2,"lower_value":"131","upper_value":"142"},{"zone_number":3,"lower_value":"143","upper_value":"152"},{"zone_number":4,"lower_value":"153","upper_value":"160"},{"zone_number":5,"lower_value":"161","upper_value":null}]}]'::jsonb
   ),
   (
     'historical_active',
@@ -109,22 +110,22 @@ insert into h01_activation_specs values
     'c0200000-0000-0000-0000-000000000004',
     'c0210000-0000-0000-0000-000000000004',
     'c0220000-0000-0000-0000-000000000004',
-    'start23_week1_run_calibration_v1', 'run',
-    'phase-13-joren-ruleset-1', 'phase-13-joren-ruleset-1',
+    'start23_week1_run_calibration_v2', 'run',
+    'phase-13-joren-ruleset-1', 'start23-two-anchor-hr-zones-1',
     'submaximal_calibration_estimate', 'comfortable_20min',
     'run_lthr_bpm', 168,
-    '[{"metric_kind":"run_lthr_bpm","source_value":"168","is_primary":true,"boundary_source":"model_derived","zone_model_version":"phase-13-joren-ruleset-1","boundaries":[{"zone_number":1,"lower_value":null,"upper_value":"137"},{"zone_number":2,"lower_value":"138","upper_value":"150"},{"zone_number":3,"lower_value":"151","upper_value":"160"},{"zone_number":4,"lower_value":"161","upper_value":"168"},{"zone_number":5,"lower_value":"169","upper_value":null}]}]'::jsonb
+    '[{"metric_kind":"run_lthr_bpm","source_value":"168","is_primary":true,"boundary_source":"model_derived","zone_model_version":"start23-two-anchor-hr-zones-1","boundaries":[{"zone_number":1,"lower_value":null,"upper_value":"132"},{"zone_number":2,"lower_value":"133","upper_value":"148"},{"zone_number":3,"lower_value":"149","upper_value":"158"},{"zone_number":4,"lower_value":"159","upper_value":"168"},{"zone_number":5,"lower_value":"169","upper_value":null}]}]'::jsonb
   ),
   (
     'current_bike',
     'c0200000-0000-0000-0000-000000000005',
     'c0210000-0000-0000-0000-000000000005',
     'c0220000-0000-0000-0000-000000000005',
-    'start23_week1_bike_calibration_v1', 'bike',
-    'phase-13-joren-ruleset-1', 'phase-13-joren-ruleset-1',
+    'start23_week1_bike_calibration_v2', 'bike',
+    'phase-13-joren-ruleset-1', 'start23-two-anchor-hr-zones-1',
     'submaximal_calibration_estimate', 'comfortable_20min',
     'bike_threshold_heart_rate_bpm', 160,
-    '[{"metric_kind":"bike_threshold_heart_rate_bpm","source_value":"160","is_primary":true,"boundary_source":"model_derived","zone_model_version":"phase-13-joren-ruleset-1","boundaries":[{"zone_number":1,"lower_value":null,"upper_value":"130"},{"zone_number":2,"lower_value":"131","upper_value":"142"},{"zone_number":3,"lower_value":"143","upper_value":"152"},{"zone_number":4,"lower_value":"153","upper_value":"160"},{"zone_number":5,"lower_value":"161","upper_value":null}]}]'::jsonb
+    '[{"metric_kind":"bike_threshold_heart_rate_bpm","source_value":"160","is_primary":true,"boundary_source":"model_derived","zone_model_version":"start23-two-anchor-hr-zones-1","boundaries":[{"zone_number":1,"lower_value":null,"upper_value":"132"},{"zone_number":2,"lower_value":"133","upper_value":"148"},{"zone_number":3,"lower_value":"149","upper_value":"154"},{"zone_number":4,"lower_value":"155","upper_value":"160"},{"zone_number":5,"lower_value":"161","upper_value":null}]}]'::jsonb
   ),
   (
     'current_swim',
@@ -145,7 +146,8 @@ update private.calibration_protocol_lifecycle
 set lifecycle = 'current_selectable'
 where protocol_id in (
   'start23_run_threshold_30min_v1',
-  'start23_bike_ftp_30min_v1'
+  'start23_week1_run_calibration_v1',
+  'start23_week1_bike_calibration_v1'
 );
 
 select set_config('start23.critical_write', 'on', true);
@@ -189,9 +191,10 @@ select
     'quality_status', 'sufficient',
     'target_rpe', 4,
     'reported_block_rpe', case
-      when scenario like 'current_%' then 4 else null end,
+      when segment_id = 'warmup' then null else 4 end,
     'average_heart_rate_bpm', case
-      when scenario in ('current_run', 'current_bike') then 148 else null end,
+      when discipline in ('run', 'bike') and segment_id = 'comfortable_20min'
+      then 148 else null end,
     'elapsed_time_seconds', case
       when scenario = 'current_swim' then 440 else null end,
     'distance_meters', case
@@ -229,6 +232,28 @@ select
   md5(athlete_id::text || protocol_id || ':tt_200m')
 from h01_activation_specs
 where scenario = 'current_swim';
+
+insert into public.calibration_observations(
+  athlete_id, activity_id, protocol_id, discipline, segment_id,
+  performed_at, payload, fingerprint
+)
+select
+  athlete_id, activity_id, protocol_id, discipline, maximal_segment,
+  '2026-09-14T08:25:00Z'::timestamptz,
+  jsonb_build_object(
+    'activity_id', activity_id, 'planned_workout_id', null,
+    'protocol_id', protocol_id, 'discipline', discipline,
+    'segment_id', maximal_segment, 'performed_at', '2026-09-14T08:25:00Z',
+    'completed', true, 'interrupted', false, 'quality_status', 'sufficient',
+    'target_rpe', 9, 'reported_block_rpe', 9,
+    'average_heart_rate_bpm', threshold_value
+  ),
+  md5(athlete_id::text || protocol_id || ':' || maximal_segment)
+from h01_activation_specs
+cross join lateral (
+  select case discipline when 'run' then 'max_20min' else 'max_30min' end
+) segment(maximal_segment)
+where scenario in ('current_run', 'current_bike');
 
 insert into public.calibration_evaluations(
   id, athlete_id, activity_id, protocol_id, discipline, ruleset_version,
@@ -344,7 +369,8 @@ update private.calibration_protocol_lifecycle
 set lifecycle = 'historical_read_only'
 where protocol_id in (
   'start23_run_threshold_30min_v1',
-  'start23_bike_ftp_30min_v1'
+  'start23_week1_run_calibration_v1',
+  'start23_week1_bike_calibration_v1'
 );
 
 select set_config(
@@ -532,6 +558,23 @@ select is(
   ),
   3::bigint,
   'all current calibration activations retain their evaluation provenance'
+);
+
+select is(
+  (
+    select count(*)
+    from public.zone_profile_versions profile
+    join h01_activation_results result
+      on (result.result ->> 'profile_id')::uuid = profile.id
+    where result.scenario in ('current_run', 'current_bike')
+      and profile.status = 'active'
+      and profile.ruleset_version = 'phase-13-joren-ruleset-1'
+      and profile.zone_model_version = 'start23-two-anchor-hr-zones-1'
+      and profile.evidence_version = profile.zone_model_version
+      and profile.source_quality = 'submaximal_calibration_estimate'
+  ),
+  2::bigint,
+  'v2 activation retains the two-anchor evidence and Phase 13 ruleset'
 );
 
 select * from finish();

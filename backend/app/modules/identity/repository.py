@@ -12,6 +12,22 @@ class AthleteIdentityResolutionError(Exception):
     """The authenticated account could not be mapped to one athlete."""
 
 
+class AthleteIdentityUnavailableError(AthleteIdentityResolutionError):
+    """The identity service could not answer; the credentials were not judged.
+
+    Timeouts, network failures, rate limits and server errors say nothing about
+    the caller's token, so they must not be reported as rejected credentials.
+    """
+
+
+def _raise_for_identity_response(response: httpx.Response) -> None:
+    if response.is_success:
+        return
+    if response.status_code == 429 or response.status_code >= 500:
+        raise AthleteIdentityUnavailableError
+    raise AthleteIdentityResolutionError
+
+
 class AthleteIdentityRepository(Protocol):
     """Resolve the current token without exposing the private identity map."""
 
@@ -40,7 +56,8 @@ class SupabaseAthleteIdentityRepository:
 
     async def resolve_current_athlete_id(self, access_token: str) -> UUID:
         if not self._publishable_key:
-            raise AthleteIdentityResolutionError
+            # A server configuration gap, not a judgement on the caller's token.
+            raise AthleteIdentityUnavailableError
         try:
             response = await self._client.post(
                 f"{self._base_url}/rpc/get_current_athlete_id",
@@ -53,9 +70,8 @@ class SupabaseAthleteIdentityRepository:
                 json={},
             )
         except (httpx.TimeoutException, httpx.NetworkError) as error:
-            raise AthleteIdentityResolutionError from error
-        if not response.is_success:
-            raise AthleteIdentityResolutionError
+            raise AthleteIdentityUnavailableError from error
+        _raise_for_identity_response(response)
         try:
             payload: Any = response.json()
             return UUID(str(payload))
@@ -83,7 +99,7 @@ class LegacyAthleteOwnerAdapter:
 
     def _headers(self) -> dict[str, str]:
         if not self._secret_key:
-            raise AthleteIdentityResolutionError
+            raise AthleteIdentityUnavailableError
         return {
             "apikey": self._secret_key,
             "Accept-Profile": "public",
@@ -124,9 +140,8 @@ class LegacyAthleteOwnerAdapter:
                 json=payload,
             )
         except (httpx.TimeoutException, httpx.NetworkError) as error:
-            raise AthleteIdentityResolutionError from error
-        if not response.is_success:
-            raise AthleteIdentityResolutionError
+            raise AthleteIdentityUnavailableError from error
+        _raise_for_identity_response(response)
         try:
             return UUID(str(response.json()))
         except (TypeError, ValueError) as error:

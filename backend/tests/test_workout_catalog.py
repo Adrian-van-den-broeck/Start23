@@ -50,7 +50,9 @@ def test_reviewed_catalog_has_latest_swim_bike_and_run_templates() -> None:
     latest = active_catalog()
 
     assert len(REVIEWED_CATALOG) == 7
-    assert len(latest) == 8
+    # The Week 1 bike calibration template prescribes the superseded v1
+    # protocol (2026-11-28 two-anchor decision), so it is no longer active.
+    assert len(latest) == 7
     assert {template.discipline.value for template in latest} == {
         "swim",
         "bike",
@@ -73,6 +75,8 @@ def test_reviewed_catalog_has_latest_swim_bike_and_run_templates() -> None:
             "start23_run_threshold_30min_v1",
             "start23_bike_ftp_30min_v1",
             "start23_bike_fthr_20min_v1",
+            "start23_week1_run_calibration_v1",
+            "start23_week1_bike_calibration_v1",
         }
     )
 
@@ -186,7 +190,7 @@ def test_catalog_endpoint_requires_authentication_and_omits_hidden_load(
     assert unauthorized.status_code == 401
     assert response.status_code == 200
     payload = response.json()
-    assert len(payload["templates"]) == 8
+    assert len(payload["templates"]) == 7
     assert all("rpe_zones" in template for template in payload["templates"])
     assert not {
         segment["protocol_target"]["protocol_id"]
@@ -198,19 +202,14 @@ def test_catalog_endpoint_requires_authentication_and_omits_hidden_load(
             "start23_run_threshold_30min_v1",
             "start23_bike_ftp_30min_v1",
             "start23_bike_fthr_20min_v1",
+            "start23_week1_run_calibration_v1",
+            "start23_week1_bike_calibration_v1",
         }
     )
-    calibration = next(
-        template
-        for template in payload["templates"]
-        if template["name"] == "Week-1 fietskalibratie"
-    )
-    assert calibration["zone_requirements"] == []
+    # The superseded v1 bike calibration template is no longer served.
     assert all(
-        segment["zone_target"] is None
-        and segment["protocol_target"]["protocol_id"]
-        == "start23_week1_bike_calibration_v1"
-        for segment in calibration["segments"]
+        template["name"] != "Week-1 fietskalibratie"
+        for template in payload["templates"]
     )
     serialized = response.text.lower().replace("_", "")
     assert "tss" not in serialized

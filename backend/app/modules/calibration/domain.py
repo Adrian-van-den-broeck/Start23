@@ -12,13 +12,15 @@ from enum import Enum
 from typing import Final
 
 from app.modules.physiology.joren import VERSION as JOREN_VERSION
-from app.modules.physiology.joren import calibrate
+from app.modules.physiology.joren import calibrate, rounded
 from app.modules.physiology.models import Discipline
 from app.modules.physiology.rpe_zones import zone_for_rpe_range
+from app.modules.physiology.two_anchor import anchors_are_usable, threshold_warnings
 from app.modules.physiology.zones import (
     CalculatedZoneMetricProfile,
     ZoneMetric,
     ZoneMetricKind,
+    calculate_two_anchor_zone_profile,
     calculate_zone_profiles,
 )
 
@@ -390,13 +392,15 @@ PROTOCOLS: Final[dict[str, CalibrationProtocol]] = {
             _segment(5, "cooldown", "recovery", None, 200, 2, 3),
         ),
     ),
+    # Superseded on 2026-11-28 by v2: one easy block plus an RPE anchor
+    # estimated LTHR too inaccurately. Kept readable for history.
     "start23_week1_run_calibration_v1": CalibrationProtocol(
         protocol_id="start23_week1_run_calibration_v1",
         discipline=Discipline.RUN,
         protocol_type=ProtocolType.SUBMAXIMAL_CALIBRATION,
         version=1,
         review_status=ProtocolReviewStatus.APPROVED_ACTIVE,
-        lifecycle=ProtocolLifecycle.CURRENT_SELECTABLE,
+        lifecycle=ProtocolLifecycle.HISTORICAL_READ_ONLY,
         result_status_on_success=EvaluationStatus.THRESHOLD_ESTIMATED,
         guidance_modes=("heart_rate",),
         segments=(
@@ -423,7 +427,7 @@ PROTOCOLS: Final[dict[str, CalibrationProtocol]] = {
         protocol_type=ProtocolType.SUBMAXIMAL_CALIBRATION,
         version=1,
         review_status=ProtocolReviewStatus.APPROVED_ACTIVE,
-        lifecycle=ProtocolLifecycle.CURRENT_SELECTABLE,
+        lifecycle=ProtocolLifecycle.HISTORICAL_READ_ONLY,
         result_status_on_success=EvaluationStatus.THRESHOLD_ESTIMATED,
         guidance_modes=("heart_rate", "combined"),
         segments=(
@@ -442,6 +446,50 @@ PROTOCOLS: Final[dict[str, CalibrationProtocol]] = {
                 optional=True,
             ),
             _segment(4, "cooldown", "recovery", 600, None, 2, 3),
+        ),
+    ),
+    # 2026-11-28 owner decision with Joren: measure Zone 2 and LTHR directly.
+    # Average HR of the Zone 2 block is the top of Zone 2; average HR of the
+    # mandatory maximal block is the LTHR (two-anchor zone model).
+    "start23_week1_run_calibration_v2": CalibrationProtocol(
+        protocol_id="start23_week1_run_calibration_v2",
+        discipline=Discipline.RUN,
+        protocol_type=ProtocolType.SUBMAXIMAL_CALIBRATION,
+        version=2,
+        review_status=ProtocolReviewStatus.APPROVED_ACTIVE,
+        lifecycle=ProtocolLifecycle.CURRENT_SELECTABLE,
+        result_status_on_success=EvaluationStatus.THRESHOLD_ESTIMATED,
+        guidance_modes=("heart_rate",),
+        segments=(
+            _segment(1, "warmup", "prepare", 300, None, 2, 3),
+            _segment(
+                2, "comfortable_20min", "calibration_observation", 1200, None, 4, 4
+            ),
+            _segment(
+                3, "max_20min", "threshold_calibration_observation", 1200, None, 9, 10
+            ),
+            _segment(4, "cooldown", "recovery", 300, None, 2, 3),
+        ),
+    ),
+    # Same concept on the bike with a 30 minute maximal block.
+    "start23_week1_bike_calibration_v2": CalibrationProtocol(
+        protocol_id="start23_week1_bike_calibration_v2",
+        discipline=Discipline.BIKE,
+        protocol_type=ProtocolType.SUBMAXIMAL_CALIBRATION,
+        version=2,
+        review_status=ProtocolReviewStatus.APPROVED_ACTIVE,
+        lifecycle=ProtocolLifecycle.CURRENT_SELECTABLE,
+        result_status_on_success=EvaluationStatus.THRESHOLD_ESTIMATED,
+        guidance_modes=("heart_rate", "combined"),
+        segments=(
+            _segment(1, "warmup", "prepare", 300, None, 2, 3),
+            _segment(
+                2, "comfortable_20min", "calibration_observation", 1200, None, 4, 4
+            ),
+            _segment(
+                3, "max_30min", "threshold_calibration_observation", 1800, None, 9, 10
+            ),
+            _segment(4, "cooldown", "recovery", 300, None, 2, 3),
         ),
     ),
     "start23_week1_swim_calibration_v1": CalibrationProtocol(
@@ -983,6 +1031,82 @@ def _evaluate_submaximal_calibration(
     )
 
 
+def _insufficient(
+    protocol: CalibrationProtocol, reasons: tuple[str, ...]
+) -> ProtocolEvaluation:
+    return ProtocolEvaluation(
+        protocol.protocol_id,
+        protocol.discipline,
+        JOREN_VERSION.value,
+        EvaluationStatus.INSUFFICIENT_DATA,
+        ThresholdStatus.UNKNOWN,
+        ZoneStatus.UNKNOWN,
+        Confidence.NOT_ASSESSED,
+        reasons,
+    )
+
+
+def _evaluate_two_anchor_calibration(
+    protocol: CalibrationProtocol,
+    mapped: dict[str, CalibrationObservation],
+    initial_reasons: tuple[str, ...],
+) -> ProtocolEvaluation:
+    """Zone 2 anchor plus measured LTHR; the reported RPE is context only."""
+    zone_2_definition = next(
+        segment
+        for segment in protocol.segments
+        if segment.purpose == "calibration_observation"
+    )
+    threshold_definition = next(
+        segment
+        for segment in protocol.segments
+        if segment.purpose == "threshold_calibration_observation"
+    )
+    zone_2 = mapped.get(zone_2_definition.segment_id)
+    threshold = mapped.get(threshold_definition.segment_id)
+    reasons = list(initial_reasons)
+    for observation in (zone_2, threshold):
+        if observation is None or not observation.completed or observation.interrupted:
+            reasons.append("calibration_observation_incomplete")
+        elif observation.quality_status is not DataQuality.SUFFICIENT:
+            reasons.append("sensor_quality_insufficient")
+        elif observation.reported_block_rpe is None:
+            reasons.append("missing_block_rpe")
+    if zone_2 is not None and zone_2.steady_execution is SteadyExecution.NO:
+        reasons.append("unstable_execution")
+    if reasons:
+        return _insufficient(protocol, tuple(dict.fromkeys(reasons)))
+    assert zone_2 is not None and threshold is not None
+    if (
+        zone_2.average_heart_rate_bpm is None
+        or threshold.average_heart_rate_bpm is None
+    ):
+        return _insufficient(protocol, ("sensor_data_missing",))
+    zone_2_upper = rounded(zone_2.average_heart_rate_bpm)
+    lthr = rounded(threshold.average_heart_rate_bpm)
+    if not anchors_are_usable(zone_2_upper=zone_2_upper, lthr=lthr):
+        return _insufficient(protocol, ("threshold_not_above_zone_2",))
+    kind = (
+        ZoneMetricKind.RUN_LTHR_BPM
+        if protocol.discipline is Discipline.RUN
+        else ZoneMetricKind.BIKE_THRESHOLD_HEART_RATE_BPM
+    )
+    metric = ZoneMetric(protocol.discipline, kind, Decimal(lthr))
+    return ProtocolEvaluation(
+        protocol.protocol_id,
+        protocol.discipline,
+        JOREN_VERSION.value,
+        EvaluationStatus.THRESHOLD_ESTIMATED,
+        ThresholdStatus.ESTIMATED,
+        ZoneStatus.PENDING_ATHLETE_CONFIRMATION,
+        Confidence.MEDIUM,
+        threshold_warnings(lthr) + ("zone_profile_pending_athlete_confirmation",),
+        (ThresholdEstimate(kind, metric.value),),
+        (calculate_two_anchor_zone_profile(metric, zone_2_upper=zone_2_upper),),
+        True,
+    )
+
+
 def evaluate_protocol(
     *,
     protocol_id: str,
@@ -999,6 +1123,11 @@ def evaluate_protocol(
             "evaluated."
         )
     mapped, initial_reasons = _observation_map(protocol, observations)
+    if protocol.protocol_type is ProtocolType.SUBMAXIMAL_CALIBRATION and any(
+        segment.purpose == "threshold_calibration_observation"
+        for segment in protocol.segments
+    ):
+        return _evaluate_two_anchor_calibration(protocol, mapped, initial_reasons)
     if protocol.protocol_type is ProtocolType.SUBMAXIMAL_CALIBRATION:
         return _evaluate_submaximal_calibration(
             protocol,

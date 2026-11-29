@@ -266,6 +266,19 @@ class CheckInService:
         athlete_id: UUID,
         checkin_id: UUID,
     ) -> WeeklyPlanProposalResponse:
+        # Attaching the proposal completes the check-in, after which the planning
+        # context is no longer readable. A retry after a lost response therefore
+        # returns the proposal this athlete's check-in already owns.
+        current = await self.get(access_token, checkin_id)
+        if current.status == "completed":
+            if current.plan_proposal_id is None:
+                raise CheckInDomainError(
+                    "The completed check-in has no plan proposal to return."
+                )
+            return await self._planning_service.get_plan_proposal(
+                access_token,
+                current.plan_proposal_id,
+            )
         context = await self._repository.fetch_planning_context(
             athlete_id,
             checkin_id,

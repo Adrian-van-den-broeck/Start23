@@ -19,6 +19,8 @@ from app.modules.physiology.specification import (
     PHASE_3_RULESET_V3,
     PhysiologySpecification,
 )
+from app.modules.physiology.two_anchor import VERSION as TWO_ANCHOR_VERSION
+from app.modules.physiology.two_anchor import two_anchor_zones
 
 
 class ZoneMetricKind(str, Enum):
@@ -408,6 +410,32 @@ def validate_calculated_zone_profile(
     profile: CalculatedZoneMetricProfile,
 ) -> None:
     """Validate five gap-free model ranges with open outer edges."""
+    if profile.zone_model_version == TWO_ANCHOR_VERSION:
+        # The Zone 2 anchor is stored as Zone 2's upper bound, so the whole
+        # profile is reproducible from the stored metric and that bound.
+        zone_2_upper = (
+            profile.boundaries[1].upper if len(profile.boundaries) == 5 else None
+        )
+        if (
+            profile.metric.kind
+            not in {
+                ZoneMetricKind.RUN_LTHR_BPM,
+                ZoneMetricKind.BIKE_THRESHOLD_HEART_RATE_BPM,
+            }
+            or profile.metric.value != profile.metric.value.to_integral_value()
+            or zone_2_upper is None
+            or zone_2_upper != zone_2_upper.to_integral_value()
+        ):
+            raise ValueError("Two-anchor ranges need whole-bpm HR anchors.")
+        expected = two_anchor_zones(
+            zone_2_upper=int(zone_2_upper), lthr=int(profile.metric.value)
+        )
+        if tuple(
+            (boundary.zone.value, boundary.lower, boundary.upper)
+            for boundary in profile.boundaries
+        ) != tuple((zone.zone, zone.lower, zone.upper) for zone in expected):
+            raise ValueError("Calculated ranges do not match their versioned anchors.")
+        return
     if profile.zone_model_version == JOREN_VERSION:
         expected = threshold_zones(profile.metric.discipline, int(profile.metric.value))
         if profile.metric.value != profile.metric.value.to_integral_value() or tuple(
@@ -456,6 +484,11 @@ def calculate_zone_profile(
     """Convert one approved threshold to five canonical Start23 ranges."""
     if metric is None:
         raise ValueError("A threshold metric is required to calculate zones.")
+    if zone_model_version == TWO_ANCHOR_VERSION:
+        raise ValueError(
+            "Two-anchor zones need the measured Zone 2 anchor; use "
+            "calculate_two_anchor_zone_profile."
+        )
     if zone_model_version == JOREN_VERSION:
         if metric.kind not in {
             ZoneMetricKind.RUN_LTHR_BPM,
@@ -523,6 +556,38 @@ def calculate_zone_profile(
     return profile
 
 
+def calculate_two_anchor_zone_profile(
+    metric: ZoneMetric,
+    *,
+    zone_2_upper: int,
+) -> CalculatedZoneMetricProfile:
+    """Build the calibration v2 HR profile from LTHR and the Zone 2 anchor."""
+    if metric.kind not in {
+        ZoneMetricKind.RUN_LTHR_BPM,
+        ZoneMetricKind.BIKE_THRESHOLD_HEART_RATE_BPM,
+    }:
+        raise ValueError("Two-anchor zones require a run or bike LTHR metric.")
+    if metric.value != metric.value.to_integral_value():
+        raise ValueError("Canonical threshold must use whole units.")
+    profile = CalculatedZoneMetricProfile(
+        metric=metric,
+        boundaries=tuple(
+            CalculatedZoneBoundary(
+                TrainingZone(zone.zone),
+                Decimal(zone.lower) if zone.lower is not None else None,
+                Decimal(zone.upper) if zone.upper is not None else None,
+            )
+            for zone in two_anchor_zones(
+                zone_2_upper=zone_2_upper, lthr=int(metric.value)
+            )
+        ),
+        is_primary=True,
+        zone_model_version=TWO_ANCHOR_VERSION,
+    )
+    validate_calculated_zone_profile(profile)
+    return profile
+
+
 def calculate_zone_profiles(
     metrics: tuple[ZoneMetric, ...],
     *,
@@ -560,13 +625,14 @@ def classify_calculated_zone_value(
         raise ValueError("Zone classification value must be finite and positive.")
     validate_calculated_zone_profile(profile)
     direction = metric_direction(profile.metric.kind)
-    if (
-        profile.zone_model_version == JOREN_VERSION
-        and value != value.to_integral_value()
-    ):
+    inclusive_integer_model = profile.zone_model_version in {
+        JOREN_VERSION,
+        TWO_ANCHOR_VERSION,
+    }
+    if inclusive_integer_model and value != value.to_integral_value():
         raise ValueError("Phase 13 classification requires whole measurement units.")
     for boundary in profile.boundaries:
-        if profile.zone_model_version == JOREN_VERSION:
+        if inclusive_integer_model:
             lower_matches = boundary.lower is None or boundary.lower <= value
             upper_matches = boundary.upper is None or value <= boundary.upper
         elif direction is ZoneScaleDirection.ASCENDING:

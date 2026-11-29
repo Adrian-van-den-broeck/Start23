@@ -294,7 +294,11 @@ class CalculatedZoneMetricProfileResponse(CalibrationPublicModel):
     source_value: Decimal = Field(gt=0)
     is_primary: bool
     boundary_source: Literal["model_derived", "athlete_entered"]
-    zone_model_version: Literal["start23-zone-model-1.0", "phase-13-joren-ruleset-1"]
+    zone_model_version: Literal[
+        "start23-zone-model-1.0",
+        "phase-13-joren-ruleset-1",
+        "start23-two-anchor-hr-zones-1",
+    ]
     boundaries: tuple[CalculatedZoneBoundaryResponse, ...] = Field(
         min_length=5,
         max_length=5,
@@ -316,7 +320,12 @@ class CalibrationEvaluationResponse(CalibrationPublicModel):
     reason_codes: tuple[str, ...]
     thresholds: tuple[ThresholdEstimateResponse, ...]
     zone_model_version: (
-        Literal["start23-zone-model-1.0", "phase-13-joren-ruleset-1"] | None
+        Literal[
+            "start23-zone-model-1.0",
+            "phase-13-joren-ruleset-1",
+            "start23-two-anchor-hr-zones-1",
+        ]
+        | None
     )
     zone_profiles: tuple[CalculatedZoneMetricProfileResponse, ...]
     requires_athlete_confirmation: bool

@@ -126,6 +126,13 @@ class PlanningRepository(Protocol):
     ) -> JsonObject:
         """Fetch one owner-visible public plan representation."""
 
+    async def fetch_revision_plan(
+        self,
+        access_token: str,
+        revision_id: UUID,
+    ) -> JsonObject:
+        """Fetch the owner-visible plan representation of one exact revision."""
+
     async def fetch_proposal(
         self,
         access_token: str,
@@ -589,6 +596,30 @@ class SupabasePlanningRepository:
         if not isinstance(payload, dict):
             raise PlanningRepositoryNotFoundError
         return dict(payload)
+
+    async def fetch_revision_plan(
+        self,
+        access_token: str,
+        revision_id: UUID,
+    ) -> JsonObject:
+        payload = await self._request(
+            "GET",
+            "plan_revisions",
+            access_token=access_token,
+            params={
+                "select": "plan_id,revision_number",
+                "id": f"eq.{revision_id}",
+                "limit": "1",
+            },
+        )
+        if not isinstance(payload, list) or not payload:
+            raise PlanningRepositoryNotFoundError
+        try:
+            plan_id = UUID(str(payload[0]["plan_id"]))
+            revision = int(payload[0]["revision_number"])
+        except (KeyError, TypeError, ValueError) as error:
+            raise PlanningRepositoryUnavailableError from error
+        return await self.fetch_plan(access_token, plan_id, revision)
 
     async def fetch_proposal(
         self,

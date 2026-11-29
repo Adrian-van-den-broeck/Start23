@@ -236,6 +236,8 @@ def test_protocol_registry_contains_all_approved_fixture_protocols() -> None:
         "start23_swim_css_400_200_v1",
         "start23_week1_run_calibration_v1",
         "start23_week1_bike_calibration_v1",
+        "start23_week1_run_calibration_v2",
+        "start23_week1_bike_calibration_v2",
         "start23_week1_swim_calibration_v1",
     }
     assert len(protocols_for_discipline(Discipline.SWIM)) == 2
@@ -249,6 +251,9 @@ def test_protocol_registry_contains_all_approved_fixture_protocols() -> None:
         "start23_run_threshold_30min_v1",
         "start23_bike_ftp_30min_v1",
         "start23_bike_fthr_20min_v1",
+        # Superseded by the 2026-11-28 two-anchor calibration (v2).
+        "start23_week1_run_calibration_v1",
+        "start23_week1_bike_calibration_v1",
     }
 
 
@@ -260,59 +265,145 @@ def test_historical_run_test_cannot_enter_current_evaluation() -> None:
         )
 
 
-def test_run_calibration_uses_observed_hr_for_pending_lthr() -> None:
-    protocol = "start23_week1_run_calibration_v1"
-    observations = (
-        _observation(protocol, Discipline.RUN, "warmup", duration_seconds=600),
+def _two_anchor_calibration(
+    discipline: Discipline,
+    *,
+    zone_2_hr: Decimal | None = Decimal("145"),
+    max_hr: Decimal | None = Decimal("180"),
+    max_completed: bool = True,
+) -> tuple[str, tuple[CalibrationObservation, ...]]:
+    protocol = f"start23_week1_{discipline.value}_calibration_v2"
+    max_segment, max_seconds = (
+        ("max_20min", 1200) if discipline is Discipline.RUN else ("max_30min", 1800)
+    )
+    return protocol, (
+        _observation(protocol, discipline, "warmup", duration_seconds=300),
         _observation(
             protocol,
-            Discipline.RUN,
+            discipline,
             "comfortable_20min",
             duration_seconds=1200,
             reported_block_rpe=4,
             steady_execution=SteadyExecution.YES,
-            average_heart_rate_bpm=Decimal("148"),
-            average_pace_seconds_per_km=Decimal("365"),
-            stable_segment=True,
+            average_heart_rate_bpm=zone_2_hr,
         ),
         _observation(
             protocol,
-            Discipline.RUN,
+            discipline,
+            max_segment,
+            completed=max_completed,
+            duration_seconds=max_seconds,
+            reported_block_rpe=10,
+            steady_execution=SteadyExecution.YES,
+            average_heart_rate_bpm=max_hr,
+        ),
+        _observation(
+            protocol,
+            discipline,
             "cooldown",
-            duration_seconds=600,
-            reported_session_rpe=5,
+            duration_seconds=300,
+            reported_session_rpe=8,
         ),
     )
+
+
+def test_superseded_v1_calibrations_cannot_be_newly_evaluated() -> None:
+    for discipline in (Discipline.RUN, Discipline.BIKE):
+        with pytest.raises(ValueError, match="read-only"):
+            evaluate_protocol(
+                protocol_id=f"start23_week1_{discipline.value}_calibration_v1",
+                observations=(),
+            )
+
+
+def test_run_calibration_v2_reproduces_the_owner_sketch() -> None:
+    # Owner sketch 2026-11-28: Zone 2 block 145 bpm, maximal block 180 bpm.
+    protocol, observations = _two_anchor_calibration(Discipline.RUN)
 
     result = evaluate_protocol(protocol_id=protocol, observations=observations)
 
     assert result.status is EvaluationStatus.THRESHOLD_ESTIMATED
     assert result.threshold_status is ThresholdStatus.ESTIMATED
+    assert result.zone_status is ZoneStatus.PENDING_ATHLETE_CONFIRMATION
     assert result.thresholds[0].metric_kind is ZoneMetricKind.RUN_LTHR_BPM
+    assert result.thresholds[0].value == Decimal("180")
     assert result.ruleset_version == "phase-13-joren-ruleset-1"
     assert result.requires_athlete_confirmation
+    (profile,) = result.zone_profiles
+    assert profile.zone_model_version.value == "start23-two-anchor-hr-zones-1"
+    assert [
+        (boundary.zone.value, boundary.lower, boundary.upper)
+        for boundary in profile.boundaries
+    ] == [
+        (1, None, Decimal("129")),
+        (2, Decimal("130"), Decimal("145")),
+        (3, Decimal("146"), Decimal("162")),
+        (4, Decimal("163"), Decimal("180")),
+        (5, Decimal("181"), None),
+    ]
+
+
+def test_max_effort_heart_rate_lands_in_zone_4_not_zone_5() -> None:
+    # The meeting bug: a hard block at 186 bpm must count as LTHR (top of Z4).
+    protocol, observations = _two_anchor_calibration(
+        Discipline.RUN, max_hr=Decimal("186")
+    )
+
+    result = evaluate_protocol(protocol_id=protocol, observations=observations)
+
+    assert result.thresholds[0].value == Decimal("186")
+    assert result.zone_profiles[0].boundaries[3].upper == Decimal("186")
+
+
+def test_bike_calibration_v2_uses_its_30_minute_max_block() -> None:
+    protocol, observations = _two_anchor_calibration(
+        Discipline.BIKE, zone_2_hr=Decimal("132.4"), max_hr=Decimal("168.5")
+    )
+
+    result = evaluate_protocol(protocol_id=protocol, observations=observations)
+
+    assert result.thresholds[0].metric_kind is (
+        ZoneMetricKind.BIKE_THRESHOLD_HEART_RATE_BPM
+    )
+    assert result.thresholds[0].value == Decimal("169")
+    assert result.zone_profiles[0].boundaries[1].upper == Decimal("132")
+
+
+def test_two_anchor_calibration_warns_on_low_threshold() -> None:
+    protocol, observations = _two_anchor_calibration(
+        Discipline.RUN, zone_2_hr=Decimal("120"), max_hr=Decimal("139")
+    )
+
+    result = evaluate_protocol(protocol_id=protocol, observations=observations)
+
+    assert result.status is EvaluationStatus.THRESHOLD_ESTIMATED
+    assert "calculated_threshold_unusually_low" in result.reason_codes
+
+
+@pytest.mark.parametrize("max_hr", [Decimal("145"), Decimal("146"), Decimal("140")])
+def test_max_block_must_sit_clearly_above_zone_2(max_hr: Decimal) -> None:
+    protocol, observations = _two_anchor_calibration(Discipline.RUN, max_hr=max_hr)
+
+    result = evaluate_protocol(protocol_id=protocol, observations=observations)
+
+    assert result.status is EvaluationStatus.INSUFFICIENT_DATA
+    assert result.reason_codes == ("threshold_not_above_zone_2",)
+    assert result.zone_profiles == ()
+
+
+def test_two_anchor_calibration_requires_the_max_block() -> None:
+    protocol, observations = _two_anchor_calibration(
+        Discipline.RUN, max_completed=False
+    )
+
+    result = evaluate_protocol(protocol_id=protocol, observations=observations)
+
+    assert result.status is EvaluationStatus.INSUFFICIENT_DATA
+    assert result.reason_codes == ("calibration_observation_incomplete",)
 
 
 def test_calibration_without_sensor_metrics_fails_closed() -> None:
-    protocol = "start23_week1_bike_calibration_v1"
-    observations = (
-        _observation(protocol, Discipline.BIKE, "warmup", duration_seconds=900),
-        _observation(
-            protocol,
-            Discipline.BIKE,
-            "comfortable_20min",
-            duration_seconds=1200,
-            reported_block_rpe=4,
-            steady_execution=SteadyExecution.MOSTLY,
-        ),
-        _observation(
-            protocol,
-            Discipline.BIKE,
-            "cooldown",
-            duration_seconds=600,
-            reported_session_rpe=4,
-        ),
-    )
+    protocol, observations = _two_anchor_calibration(Discipline.BIKE, max_hr=None)
 
     result = evaluate_protocol(protocol_id=protocol, observations=observations)
 

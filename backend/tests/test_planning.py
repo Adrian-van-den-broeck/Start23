@@ -760,6 +760,23 @@ class MemoryPlanningRepository:
             raise PlanningRepositoryNotFoundError
         return {key: value for key, value in plan.items() if not key.startswith("_")}
 
+    async def fetch_revision_plan(
+        self,
+        access_token: str,
+        revision_id: UUID,
+    ) -> JsonObject:
+        plan_id = next(
+            (
+                plan_id
+                for plan_id, plan in self._plans.items()
+                if plan["revision_id"] == str(revision_id)
+            ),
+            None,
+        )
+        if plan_id is None:
+            raise PlanningRepositoryNotFoundError
+        return await self.fetch_plan(access_token, plan_id)
+
     async def fetch_proposal(
         self,
         access_token: str,
@@ -2584,3 +2601,258 @@ def test_private_history_cannot_infer_approval_from_load_or_row_existence(
     )
     assert target.phase is TrainingPhase.BASE
     assert target.basis is PlanningTargetBasis.INITIAL_CATALOG_BASELINE
+
+
+# Week-boundary spacing (BR-006). Week A is 2026-08-03..09, week B 2026-08-10..16.
+_WEEK_A = date(2026, 8, 3)
+_WEEK_B = date(2026, 8, 10)
+_REQUIRED_DAYS = {Discipline.RUN: 3, Discipline.BIKE: 2, Discipline.SWIM: 2}
+
+
+@pytest.fixture
+def boundary_planning() -> Iterator[tuple[TestClient, MemoryPlanningRepository]]:
+    owners = {"athlete-a": uuid4(), "athlete-b": uuid4()}
+    repository = MemoryPlanningRepository(owners)
+    with TestClient(
+        create_app(
+            Settings(environment="test"),
+            access_token_verifier=PlanningTokenVerifier(owners),
+            onboarding_repository=ZoneRejectStub(),  # type: ignore[arg-type]
+            planning_repository=repository,
+            planning_catalog_provider=StaticCatalogProvider(),
+        )
+    ) as client:
+        yield client, repository
+
+
+def _high_session_row(discipline: Discipline, scheduled: date) -> JsonObject:
+    from app.modules.physiology.models import IntensityBucket
+
+    template = next(
+        item
+        for item in CURRENT_CATALOG
+        if item.discipline is discipline
+        and item.intensity_bucket is IntensityBucket.HIGH
+        and not item.explicit_scheduling_only
+    )
+    return {
+        "id": str(uuid4()),
+        "template_id": str(template.id),
+        "template_key": str(template.template_key),
+        "template_version": template.version,
+        "discipline": template.discipline.value,
+        "name": template.name,
+        "description": template.description,
+        "duration_minutes": str(template.duration_minutes),
+        "distance_meters": template.distance_meters,
+        "intensity_bucket": template.intensity_bucket.value,
+        "expected_rpe_min": template.expected_rpe_min,
+        "expected_rpe_max": template.expected_rpe_max,
+        "segments": MemoryPlanningRepository._segments(template),
+        "scheduled_date": scheduled.isoformat(),
+        "source": "auto_planned",
+        "status": "scheduled",
+        "warnings": [],
+    }
+
+
+def _week_with_session(
+    client: TestClient,
+    repository: MemoryPlanningRepository,
+    week_start: date,
+    discipline: Discipline,
+    scheduled: date,
+) -> JsonObject:
+    """Create a pending plan for one week and reduce it to one high session."""
+    response = client.post(
+        "/api/v1/weekly-plans/proposals",
+        headers=_headers(),
+        json={
+            "week_start": week_start.isoformat(),
+            "available_dates": [
+                (week_start + timedelta(days=offset)).isoformat()
+                for offset in (0, 2, 4)
+            ],
+            "confirmed_injuries": [],
+        },
+    )
+    assert response.status_code == 201, response.text
+    plan = repository._plans[UUID(response.json()["plan"]["id"])]
+    plan["workouts"] = [_high_session_row(discipline, scheduled)]
+    return plan
+
+
+def _approve(client: TestClient, plan: JsonObject) -> Any:
+    return client.post(
+        f"/api/v1/change-proposals/{plan['proposal']['id']}/approve",
+        headers=_headers(),
+        json={"expected_base_revision": plan["active_revision"] or 0},
+    )
+
+
+def _validate(client: TestClient, plan: JsonObject, scheduled: date) -> Any:
+    return client.post(
+        f"/api/v1/weekly-plans/{plan['id']}/validate",
+        headers=_headers(),
+        json={
+            "expected_revision": plan["revision"],
+            "workouts": [
+                {
+                    "workout_id": plan["workouts"][0]["id"],
+                    "scheduled_date": str(scheduled),
+                }
+            ],
+        },
+    )
+
+
+@pytest.mark.parametrize("discipline", list(Discipline))
+def test_layout_validation_compares_sunday_and_monday_across_weeks(
+    boundary_planning: tuple[TestClient, MemoryPlanningRepository],
+    discipline: Discipline,
+) -> None:
+    client, repository = boundary_planning
+    sunday, monday = _WEEK_B - timedelta(days=1), _WEEK_B
+    allowed = sunday + timedelta(days=_REQUIRED_DAYS[discipline])
+    week_a = _week_with_session(client, repository, _WEEK_A, discipline, sunday)
+    week_b = _week_with_session(client, repository, _WEEK_B, discipline, monday)
+    assert _approve(client, week_a).status_code == 200
+
+    # Previous Sunday is approved: Monday is too close, the threshold day is not.
+    too_close = _validate(client, week_b, monday)
+    assert too_close.status_code == 409
+    assert too_close.json()["error"]["code"] == "anti_stack_violation"
+    assert _validate(client, week_b, allowed).status_code == 200
+
+    # Next Monday is approved: this week's Sunday is now the one too close.
+    week_b["workouts"][0]["scheduled_date"] = allowed.isoformat()
+    assert _approve(client, week_b).status_code == 200
+    week_b["workouts"][0]["scheduled_date"] = monday.isoformat()
+    from_sunday = _validate(client, week_a, sunday)
+    assert from_sunday.status_code == 409
+    assert from_sunday.json()["error"]["code"] == "anti_stack_violation"
+
+
+def test_calendar_move_counts_the_next_weeks_approved_session(
+    boundary_planning: tuple[TestClient, MemoryPlanningRepository],
+) -> None:
+    client, repository = boundary_planning
+    week_a = _week_with_session(
+        client, repository, _WEEK_A, Discipline.RUN, _WEEK_A + timedelta(days=3)
+    )
+    week_b = _week_with_session(client, repository, _WEEK_B, Discipline.RUN, _WEEK_B)
+    assert _approve(client, week_a).status_code == 200
+    assert _approve(client, week_b).status_code == 200
+    run_id = week_a["workouts"][0]["id"]
+
+    def move(scheduled: date) -> Any:
+        return client.patch(
+            f"/api/v1/planned-workouts/{run_id}",
+            headers=_headers(),
+            json={"expected_revision": 1, "scheduled_date": scheduled.isoformat()},
+        )
+
+    sunday = move(_WEEK_B - timedelta(days=1))
+    assert sunday.status_code == 409
+    assert sunday.json()["error"]["code"] == "anti_stack_violation"
+    # Friday noon to Monday noon is exactly the 72-hour run threshold.
+    friday = move(_WEEK_B - timedelta(days=3))
+    assert friday.status_code == 200, friday.text
+
+
+def test_approval_rechecks_spacing_against_the_adjacent_approved_week(
+    boundary_planning: tuple[TestClient, MemoryPlanningRepository],
+) -> None:
+    client, repository = boundary_planning
+    week_a = _week_with_session(
+        client, repository, _WEEK_A, Discipline.RUN, _WEEK_B - timedelta(days=1)
+    )
+    week_b = _week_with_session(client, repository, _WEEK_B, Discipline.RUN, _WEEK_B)
+    assert _approve(client, week_a).status_code == 200
+
+    refused = _approve(client, week_b)
+
+    assert refused.status_code == 409
+    assert refused.json()["error"]["code"] == "anti_stack_violation"
+    proposal = client.get(
+        f"/api/v1/change-proposals/{week_b['proposal']['id']}",
+        headers=_headers(),
+    )
+    assert proposal.json()["state"] == "pending"
+    assert week_b["active_revision"] is None
+
+
+def test_plan_proposal_read_returns_its_exact_revision_to_the_owner_only(
+    boundary_planning: tuple[TestClient, MemoryPlanningRepository],
+) -> None:
+    client, repository = boundary_planning
+    created = _create_proposal(client)
+    service = PlanningService(
+        repository,
+        StaticCatalogProvider(),
+        cast(Any, None),
+    )
+    proposal_id = UUID(created["proposal"]["id"])
+
+    read = asyncio.run(service.get_plan_proposal("athlete-a", proposal_id))
+
+    assert str(read.proposal.id) == created["proposal"]["id"]
+    assert str(read.plan.id) == created["plan"]["id"]
+    assert read.plan.revision == created["plan"]["revision"]
+    with pytest.raises(PlanningRepositoryNotFoundError):
+        asyncio.run(service.get_plan_proposal("athlete-b", proposal_id))
+
+
+def test_move_preview_shows_the_availability_warning_the_move_records(
+    planning_client: TestClient,
+) -> None:
+    created = _create_proposal(planning_client)
+    approved = planning_client.post(
+        f"/api/v1/change-proposals/{created['proposal']['id']}/approve",
+        headers=_headers(),
+        json={"expected_base_revision": 0},
+    )
+    assert approved.status_code == 200
+    plan = created["plan"]
+    moved = plan["workouts"][0]
+    unavailable = "2026-08-04"
+    assert unavailable not in _availability_payload()
+
+    def preview(scheduled: str) -> Any:
+        return planning_client.post(
+            f"/api/v1/weekly-plans/{plan['id']}/validate",
+            headers=_headers(),
+            json={
+                "expected_revision": 1,
+                "workouts": [
+                    {
+                        "workout_id": workout["id"],
+                        "scheduled_date": (
+                            scheduled
+                            if workout["id"] == moved["id"]
+                            else workout["scheduled_date"]
+                        ),
+                    }
+                    for workout in plan["workouts"]
+                ],
+            },
+        )
+
+    unchanged = preview(moved["scheduled_date"])
+    outside = preview(unavailable)
+    committed = planning_client.patch(
+        f"/api/v1/planned-workouts/{moved['id']}",
+        headers=_headers(),
+        json={"expected_revision": 1, "scheduled_date": unavailable},
+    )
+
+    assert unchanged.status_code == 200
+    assert unchanged.json()["warnings"] == []
+    assert outside.status_code == 200, outside.text
+    assert outside.json()["valid_for_generated_schedule"] is False
+    preview_codes = [warning["code"] for warning in outside.json()["warnings"]]
+    assert preview_codes == ["outside_confirmed_availability"]
+    assert committed.status_code == 200
+    assert [warning["code"] for warning in committed.json()["warnings"]] == (
+        preview_codes
+    )

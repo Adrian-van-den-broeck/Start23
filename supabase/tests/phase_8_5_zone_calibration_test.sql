@@ -214,7 +214,7 @@ select public.save_calibration_observation(
   jsonb_build_object(
     'activity_id', 'aa000000-0000-0000-0000-000000000085',
     'planned_workout_id', null,
-    'protocol_id', 'start23_week1_run_calibration_v1',
+    'protocol_id', 'start23_week1_run_calibration_v2',
     'discipline', 'run',
     'segment_id', 'warmup',
     'performed_at', '2026-08-13T10:00:00Z',
@@ -314,7 +314,7 @@ select public.save_calibration_evaluation(
   'a0000000-0000-0000-0000-000000000085',
   jsonb_build_object(
     'activity_id', 'aa000000-0000-0000-0000-000000000085',
-    'protocol_id', 'start23_week1_run_calibration_v1',
+    'protocol_id', 'start23_week1_run_calibration_v2',
     'discipline', 'run',
     'ruleset_version', 'phase-13-joren-ruleset-1',
     'status', 'insufficient_data',
@@ -335,7 +335,7 @@ insert into phase_8_5_tap_results (result) select is(
     'a0000000-0000-0000-0000-000000000085',
     jsonb_build_object(
       'activity_id', 'aa000000-0000-0000-0000-000000000085',
-      'protocol_id', 'start23_week1_run_calibration_v1',
+      'protocol_id', 'start23_week1_run_calibration_v2',
       'discipline', 'run',
       'ruleset_version', 'phase-13-joren-ruleset-1',
       'status', 'insufficient_data',

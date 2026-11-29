@@ -68,13 +68,13 @@ insert into phase_r2_r3_tap_results (result) select throws_ok(
     ) values (
       'a3000000-0000-0000-0000-000000000001',
       gen_random_uuid(),
-      'start23_week1_run_calibration_v1',
+      'start23_week1_run_calibration_v2',
       'run',
       'comfortable_20min',
       statement_timestamp(),
       jsonb_build_object(
         'activity_id', gen_random_uuid(),
-        'protocol_id', 'start23_week1_run_calibration_v1',
+        'protocol_id', 'start23_week1_run_calibration_v2',
         'discipline', 'run',
         'segment_id', 'comfortable_20min',
         'performed_at', statement_timestamp(),

@@ -15,6 +15,7 @@ from app.core.security import (
 from app.modules.identity.repository import (
     AthleteIdentityRepository,
     AthleteIdentityResolutionError,
+    AthleteIdentityUnavailableError,
 )
 
 _bearer_scheme = HTTPBearer(auto_error=False)
@@ -83,6 +84,12 @@ async def get_authenticated_athlete(
         athlete_id = identity.athlete_id or await repository.resolve_current_athlete_id(
             access_token
         )
+    except AthleteIdentityUnavailableError:
+        # Retryable for the client, which must keep the athlete signed in.
+        raise HTTPException(
+            status_code=status.HTTP_503_SERVICE_UNAVAILABLE,
+            detail="Account verification is temporarily unavailable.",
+        ) from None
     except AthleteIdentityResolutionError:
         raise _authentication_error from None
     return AuthenticatedAthlete(

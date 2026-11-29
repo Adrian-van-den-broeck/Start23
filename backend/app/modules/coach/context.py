@@ -1,6 +1,6 @@
 """Schema-constrained, non-mutating weekly check-in context extraction."""
 
-import json
+import logging
 from datetime import date
 from typing import Annotated, Any, Literal, Protocol
 
@@ -10,6 +10,8 @@ from pydantic import BaseModel, ConfigDict, Field, field_serializer, field_valid
 from app.core.config import Settings
 from app.core.i18n import LocalizedText, current_language
 from app.modules.physiology.models import Discipline
+
+logger = logging.getLogger(__name__)
 
 
 class ContextCoachProviderError(Exception):
@@ -46,7 +48,7 @@ class CheckInContextCandidate(ContextCoachModel):
     """Inert candidate; it cannot represent confirmation or an applied change."""
 
     blocked_dates: tuple[date, ...] = Field(max_length=7)
-    fatigue_level: Literal["none", "low", "moderate", "high"] | None = None
+    fatigue_level: Literal["none", "low", "moderate", "high"] | None
     missed_workout_reasons: tuple[
         Literal[
             "time_constraint",
@@ -122,6 +124,9 @@ class OpenAICheckInContextCoach:
     _INSTRUCTIONS = (
         "Je extraheert uitsluitend expliciet genoemde context voor een wekelijkse "
         "sportcheck-in. Geef alleen datums binnen de aangeleverde lokale week. "
+        "Een genoemde weekdag zonder datum verwijst naar die dag in de aangeleverde "
+        "week, tenzij de tekst iets anders zegt. Gebruik low voor licht vermoeid "
+        "en null als vermoeidheid niet is genoemd. "
         "Raad geen blessure, diagnose, beschikbaarheid of vermoeidheid. Stel bij "
         "ambiguiteit maximaal drie korte Nederlandse verduidelijkingsvragen. De "
         "uitkomst is een inactief concept: bevestig niets, wijzig geen training of "
@@ -144,12 +149,15 @@ class OpenAICheckInContextCoach:
 
     @staticmethod
     def _output_text(payload: Any) -> str:
-        if not isinstance(payload, dict):
+        if not isinstance(payload, dict) or not isinstance(payload.get("output"), list):
             raise ContextCoachProviderError
-        for output in payload.get("output", []):
+        for output in payload["output"]:
             if not isinstance(output, dict) or output.get("type") != "message":
                 continue
-            for content in output.get("content", []):
+            contents = output.get("content")
+            if not isinstance(contents, list):
+                raise ContextCoachProviderError
+            for content in contents:
                 if not isinstance(content, dict):
                     continue
                 if content.get("type") == "refusal":
@@ -192,7 +200,18 @@ class OpenAICheckInContextCoach:
             return CheckInContextCandidate.model_validate_json(
                 self._output_text(response.json())
             )
-        except (httpx.HTTPError, json.JSONDecodeError, ValueError) as error:
+        except httpx.HTTPStatusError as error:
+            logger.warning(
+                "Check-in coach provider returned HTTP %d", error.response.status_code
+            )
+            raise ContextCoachProviderError from error
+        except httpx.RequestError as error:
+            logger.warning(
+                "Check-in coach provider request failed: %s", type(error).__name__
+            )
+            raise ContextCoachProviderError from error
+        except (ContextCoachProviderError, ValueError) as error:
+            logger.warning("Check-in coach provider returned no valid draft")
             raise ContextCoachProviderError from error
 
     async def aclose(self) -> None:

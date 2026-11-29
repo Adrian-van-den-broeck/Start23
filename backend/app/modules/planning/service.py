@@ -4,6 +4,7 @@ import asyncio
 import hashlib
 import json
 import logging
+import math
 import time
 from collections import OrderedDict
 from collections.abc import Mapping
@@ -32,13 +33,15 @@ from app.modules.onboarding.versioning import (
     CURRENT_RULESET_VERSION,
     assess_onboarding_version,
 )
-from app.modules.physiology.anti_stack import ScheduledWorkout
+from app.modules.physiology.anti_stack import (
+    LONGEST_REQUIRED_INTERVAL,
+    ScheduledWorkout,
+)
 from app.modules.physiology.joren import StartingBaseline, starting_baseline
 from app.modules.physiology.models import (
     Discipline,
     DurationMinutes,
     InternalLoad,
-    RuleId,
 )
 from app.modules.physiology.specification import (
     JOREN_PLANNING_RULESET_V2,
@@ -60,10 +63,10 @@ from .domain import (
     PlanningConstraintError,
     PlanningTarget,
     PlanningTargetBasis,
-    PlanningWarning,
     ZoneCapability,
     _bounded_selection,
     _schedule_is_feasible,
+    availability_warnings,
     build_weekly_plan,
     canonical_schedule_instant,
     eligible_workouts,
@@ -169,6 +172,8 @@ class _SwipePlanningContext:
     automatic_template_ids: tuple[UUID, ...]
     cross_training_opt_ins: frozenset[Discipline]
     context_fingerprint: str
+    # Approved adjacent-week sessions, read fresh on every request.
+    neighbours: tuple[ScheduledWorkout, ...] = ()
 
 
 class PlanningService:
@@ -552,6 +557,61 @@ class PlanningService:
         except (KeyError, ValueError) as error:
             raise PlanningDomainError("Stored plan load history is invalid.") from error
 
+    async def _adjacent_approved_workouts(
+        self,
+        access_token: str,
+        week_start: date,
+        timezone_name: str,
+    ) -> tuple[ScheduledWorkout, ...]:
+        """Read approved sessions near this week that can affect BR-006 spacing.
+
+        A same-sport high-intensity session late in the previous week or early
+        in the next week shortens the interval to this week's sessions. Pending
+        proposals are not approved training; approval re-checks against them
+        once they are. Dates are projected in this week's timezone.
+        """
+        rows = await self._repository.fetch_calendar(
+            access_token,
+            *self._adjacent_window(week_start),
+        )
+        return self._adjacent_scheduled(rows, week_start, timezone_name)
+
+    @staticmethod
+    def _adjacent_window(week_start: date) -> tuple[date, date]:
+        """Calendar range covering this week plus the reach of BR-006 spacing."""
+        reach = timedelta(days=math.ceil(LONGEST_REQUIRED_INTERVAL / timedelta(days=1)))
+        return week_start - reach, week_start + timedelta(days=7) + reach
+
+    @staticmethod
+    def _adjacent_scheduled(
+        rows: tuple[JsonObject, ...],
+        week_start: date,
+        timezone_name: str,
+    ) -> tuple[ScheduledWorkout, ...]:
+        week_end = week_start + timedelta(days=7)
+        neighbours: list[ScheduledWorkout] = []
+        for row in rows:
+            workout = PlannedWorkoutResponse.model_validate(row)
+            if (
+                week_start <= workout.scheduled_date < week_end
+                or workout.status == "cancelled"
+            ):
+                continue
+            neighbours.append(
+                ScheduledWorkout(
+                    # Prefixed so an adjacent session never shares an identity
+                    # with a template or occurrence of the week being planned.
+                    workout_id=f"approved:{workout.id}",
+                    disciplines=frozenset({workout.discipline}),
+                    intensity=workout.intensity_bucket,
+                    starts_at=canonical_schedule_instant(
+                        workout.scheduled_date,
+                        timezone_name=timezone_name,
+                    ),
+                )
+            )
+        return tuple(sorted(neighbours, key=lambda item: item.workout_id))
+
     async def _prepare_swipe_context(
         self,
         *,
@@ -569,11 +629,15 @@ class PlanningService:
         cross_training_opt_ins: frozenset[Discipline] = frozenset(),
         fetched: tuple[tuple[WorkoutTemplate, ...], tuple[JsonObject, ...]]
         | None = None,
+        neighbours: tuple[ScheduledWorkout, ...] = (),
     ) -> _SwipePlanningContext:
         """Validate fresh context inputs and reuse identical calculations.
 
         `fetched` carries the catalog and load history when the caller already
         read them for this request; they are never reused across requests.
+        `neighbours` are the approved adjacent-week sessions read for this
+        request. They shape placement only, so they are part of the cache key
+        but not of the stored draft fingerprint.
         """
 
         snapshot = self._planning_input(input_source)
@@ -607,6 +671,15 @@ class PlanningService:
                         sorted(low_only_disciplines),
                         sorted(cross_training_opt_ins),
                         history_rows,
+                        [
+                            (
+                                item.workout_id,
+                                sorted(item.disciplines),
+                                item.intensity,
+                                item.starts_at.isoformat(),
+                            )
+                            for item in neighbours
+                        ],
                     ),
                     sort_keys=True,
                     separators=(",", ":"),
@@ -633,6 +706,7 @@ class PlanningService:
             available_dates=available_dates,
             onboarding_baseline=self._onboarding_baseline(snapshot),
             maintenance_active=bool(input_source.get("maintenance_active", False)),
+            neighbours=neighbours,
         )
         eligible = tuple(
             template
@@ -714,6 +788,7 @@ class PlanningService:
             ),
             cross_training_opt_ins=cross_training_opt_ins,
             context_fingerprint=context_fingerprint,
+            neighbours=neighbours,
         )
         self._swipe_contexts[cache_key] = context
         if len(self._swipe_contexts) > 32:
@@ -808,6 +883,7 @@ class PlanningService:
                             week_start=week_start,
                             available_dates=available_dates,
                             timezone_name=context.timezone_name,
+                            neighbours=context.neighbours,
                         )
                     )
                     if context.target.phase is TrainingPhase.BUILD
@@ -837,6 +913,7 @@ class PlanningService:
                     maintenance_active=bool(
                         context.source.get("maintenance_active", False)
                     ),
+                    neighbours=context.neighbours,
                 )
             except PlanningConstraintError:
                 continue
@@ -1092,6 +1169,7 @@ class PlanningService:
                     maintenance_active=bool(
                         context.source.get("maintenance_active", False)
                     ),
+                    neighbours=context.neighbours,
                 )
                 public_warnings = tuple(
                     PlanWarningResponse(
@@ -1296,6 +1374,7 @@ class PlanningService:
     async def _build_and_persist(
         self,
         *,
+        access_token: str,
         athlete_id: UUID,
         input_source: Mapping[str, Any],
         request_id: UUID | None,
@@ -1329,10 +1408,13 @@ class PlanningService:
                     "field_test_assignment_required",
                     "Field-test workouts must use the typed test-assignment flow.",
                 )
-        prior_loads = self._load_samples(
-            await self._repository.fetch_load_history(athlete_id, week_start)
+        history_rows, neighbours = await asyncio.gather(
+            self._repository.fetch_load_history(athlete_id, week_start),
+            self._adjacent_approved_workouts(access_token, week_start, timezone_name),
         )
+        prior_loads = self._load_samples(history_rows)
         draft = build_weekly_plan(
+            neighbours=neighbours,
             week_start=week_start,
             timezone_name=timezone_name,
             race_date=race_date,
@@ -1460,6 +1542,7 @@ class PlanningService:
             available_dates = request.available_dates
             availability_source = "explicit"
         result = await self._build_and_persist(
+            access_token=access_token,
             athlete_id=athlete_id,
             input_source=source,
             request_id=UUID(str(source["id"])),
@@ -1553,14 +1636,20 @@ class PlanningService:
 
         source: JsonObject
         history_read = self._repository.fetch_load_history(athlete_id, week_start)
+        calendar_read = self._repository.fetch_calendar(
+            access_token,
+            *self._adjacent_window(week_start),
+        )
         if context_revision is not None:
             if plan_id is None:
                 history_read.close()
+                calendar_read.close()
                 raise PlanningDomainError("Stored swipe draft plan binding is invalid.")
-            source, history_rows, catalog_rows = await asyncio.gather(
+            source, history_rows, catalog_rows, calendar_rows = await asyncio.gather(
                 self._repository.fetch_plan_context(athlete_id, plan_id),
                 history_read,
                 catalog_task,
+                calendar_read,
             )
             current_base = int(source.get("active_revision") or 0)
             if (
@@ -1573,10 +1662,16 @@ class PlanningService:
                     "The bound plan revision changed. Start a new swipe draft.",
                 )
         else:
-            initial_source, history_rows, catalog_rows = await asyncio.gather(
+            (
+                initial_source,
+                history_rows,
+                catalog_rows,
+                calendar_rows,
+            ) = await asyncio.gather(
                 self._repository.fetch_initial_request(access_token, athlete_id),
                 history_read,
                 catalog_task,
+                calendar_read,
             )
             if (
                 initial_source is None
@@ -1615,6 +1710,11 @@ class PlanningService:
                 for value in row.get("cross_training_opt_ins", [])
             ),
             fetched=(catalog_rows, history_rows),
+            neighbours=self._adjacent_scheduled(
+                calendar_rows,
+                week_start,
+                self._context_values(self._planning_input(source))[0],
+            ),
         )
         if context.context_fingerprint != str(row["context_fingerprint"]):
             raise PlanningConstraintError(
@@ -1676,7 +1776,13 @@ class PlanningService:
             available_dates = request.available_dates
             availability_source = "explicit"
 
+        neighbours = await self._adjacent_approved_workouts(
+            access_token,
+            request.week_start,
+            self._context_values(self._planning_input(source))[0],
+        )
         context = await self._prepare_swipe_context(
+            neighbours=neighbours,
             athlete_id=athlete_id,
             input_source=source,
             initial_plan_request_id=initial_request_id,
@@ -1994,6 +2100,7 @@ class PlanningService:
                 self._planning_input(context.source)
             ),
             maintenance_active=bool(context.source.get("maintenance_active", False)),
+            neighbours=context.neighbours,
         )
         updated = await self._repository.update_swipe_draft(
             athlete_id,
@@ -2077,6 +2184,7 @@ class PlanningService:
             else None
         )
         result = await self._build_and_persist(
+            access_token=access_token,
             athlete_id=athlete_id,
             input_source=context.source,
             request_id=UUID(str(row["initial_plan_request_id"])),
@@ -2117,6 +2225,7 @@ class PlanningService:
                 self._planning_input(context.source)
             ),
             maintenance_active=bool(context.source.get("maintenance_active", False)),
+            neighbours=context.neighbours,
         )
         final_placements = {
             workout.occurrence_id: workout.scheduled_date
@@ -2160,6 +2269,7 @@ class PlanningService:
                 "The plan changed after this schedule request was prepared.",
             )
         result = await self._build_and_persist(
+            access_token=access_token,
             athlete_id=athlete_id,
             input_source=context,
             request_id=(
@@ -2270,6 +2380,7 @@ class PlanningService:
             if workout.id != replaced.id and workout.status == "scheduled"
         ) + (test_template.id,)
         result = await self._build_and_persist(
+            access_token=access_token,
             athlete_id=athlete_id,
             input_source=context,
             request_id=(
@@ -2324,6 +2435,7 @@ class PlanningService:
             else None
         )
         result = await self._build_and_persist(
+            access_token=access_token,
             athlete_id=athlete_id,
             input_source=input_source,
             request_id=request_id,
@@ -2486,6 +2598,7 @@ class PlanningService:
     async def _candidate_edit_is_valid(
         self,
         *,
+        access_token: str,
         athlete_id: UUID,
         context: Mapping[str, Any],
         selected_template_ids: tuple[UUID, ...],
@@ -2497,6 +2610,9 @@ class PlanningService:
             )
             week_start = date.fromisoformat(str(context["week_start"]))
             build_weekly_plan(
+                neighbours=await self._adjacent_approved_workouts(
+                    access_token, week_start, timezone_name
+                ),
                 week_start=week_start,
                 timezone_name=timezone_name,
                 race_date=race_date,
@@ -2561,9 +2677,11 @@ class PlanningService:
         )
         week_start = date.fromisoformat(str(context["week_start"]))
         catalog = active_catalog(await self._catalog_provider.fetch_catalog())
-        prior_loads = self._load_samples(
-            await self._repository.fetch_load_history(athlete_id, week_start)
+        history_rows, neighbours = await asyncio.gather(
+            self._repository.fetch_load_history(athlete_id, week_start),
+            self._adjacent_approved_workouts(access_token, week_start, timezone_name),
         )
+        prior_loads = self._load_samples(history_rows)
         injuries = frozenset(
             Discipline(str(value)) for value in context.get("confirmed_injuries", [])
         )
@@ -2578,6 +2696,7 @@ class PlanningService:
         def candidate_is_valid(selected_template_ids: tuple[UUID, ...]) -> bool:
             try:
                 build_weekly_plan(
+                    neighbours=neighbours,
                     week_start=week_start,
                     timezone_name=timezone_name,
                     race_date=race_date,
@@ -2659,6 +2778,7 @@ class PlanningService:
         if request.replacement_template_id is not None:
             selected_ids += (request.replacement_template_id,)
         if not await self._candidate_edit_is_valid(
+            access_token=access_token,
             athlete_id=athlete_id,
             context=context,
             selected_template_ids=selected_ids,
@@ -2673,6 +2793,7 @@ class PlanningService:
             for value in context.get("available_dates", [])
         )
         result = await self._build_and_persist(
+            access_token=access_token,
             athlete_id=athlete_id,
             input_source=context,
             request_id=(
@@ -2741,6 +2862,19 @@ class PlanningService:
                 for workout in request.workouts
             ),
             moved_workout_id=None,
+            neighbours=await self._adjacent_approved_workouts(
+                access_token, plan.week_start, plan.timezone
+            ),
+        ) + availability_warnings(
+            # The same soft warning the move itself records, so a preview with
+            # no warnings never commits one the athlete has not seen.
+            moved_dates={
+                workout.scheduled_date
+                for workout in request.workouts
+                if workout.scheduled_date
+                != persisted[workout.workout_id].scheduled_date
+            },
+            available_dates=set(plan.available_dates),
         )
         public_warnings = tuple(
             PlanWarningResponse(
@@ -2816,23 +2950,22 @@ class PlanningService:
             validate_manual_schedule(
                 workouts=scheduled,
                 moved_workout_id=str(workout_id),
+                neighbours=await self._adjacent_approved_workouts(
+                    access_token, plan.week_start, plan.timezone
+                ),
             )
         )
         available_dates = context.get("available_dates")
-        if isinstance(available_dates, list):
-            if request.scheduled_date.isoformat() not in {
-                str(value) for value in available_dates
-            }:
-                warnings.append(
-                    PlanningWarning(
-                        rule_id=RuleId.SOFT_BOUNDARIES,
-                        code="outside_confirmed_availability",
-                        message=(
-                            "This athlete move falls outside the available dates "
-                            "confirmed for the plan."
-                        ),
-                    )
-                )
+        warnings.extend(
+            availability_warnings(
+                moved_dates=(request.scheduled_date,),
+                available_dates=(
+                    {date.fromisoformat(str(value)) for value in available_dates}
+                    if isinstance(available_dates, list)
+                    else None
+                ),
+            )
+        )
         result = await self._repository.move_planned_workout(
             athlete_id,
             workout_id,
@@ -2911,12 +3044,68 @@ class PlanningService:
             await self._repository.fetch_proposal(access_token, proposal_id)
         )
 
+    async def get_plan_proposal(
+        self,
+        access_token: str,
+        proposal_id: UUID,
+    ) -> WeeklyPlanProposalResponse:
+        """Return one owned plan proposal with the exact revision it targets."""
+        proposal = ChangeProposalSummaryResponse.model_validate(
+            await self._repository.fetch_proposal(access_token, proposal_id)
+        )
+        if proposal.kind != "plan_revision" or proposal.target_plan_revision_id is None:
+            raise PlanningDomainError("The proposal does not target a weekly plan.")
+        return WeeklyPlanProposalResponse(
+            proposal=proposal,
+            plan=WeeklyPlanResponse.model_validate(
+                await self._repository.fetch_revision_plan(
+                    access_token,
+                    proposal.target_plan_revision_id,
+                )
+            ),
+        )
+
     async def approve_plan_proposal(
         self,
         access_token: str,
         proposal_id: UUID,
         expected_base_revision: int,
     ) -> PlanProposalDecisionResponse:
+        proposal = ChangeProposalSummaryResponse.model_validate(
+            await self._repository.fetch_proposal(access_token, proposal_id)
+        )
+        if (
+            proposal.kind == "plan_revision"
+            and proposal.state == "pending"
+            and proposal.target_plan_revision_id is not None
+        ):
+            # The adjacent weeks may have changed since this plan was generated,
+            # for example by a move or an approval in the neighbouring week.
+            plan = WeeklyPlanResponse.model_validate(
+                await self._repository.fetch_revision_plan(
+                    access_token,
+                    proposal.target_plan_revision_id,
+                )
+            )
+            validate_manual_schedule(
+                workouts=tuple(
+                    ScheduledWorkout(
+                        workout_id=str(workout.id),
+                        disciplines=frozenset({workout.discipline}),
+                        intensity=workout.intensity_bucket,
+                        starts_at=canonical_schedule_instant(
+                            workout.scheduled_date,
+                            timezone_name=plan.timezone,
+                        ),
+                    )
+                    for workout in plan.workouts
+                    if workout.status != "cancelled"
+                ),
+                moved_workout_id=None,
+                neighbours=await self._adjacent_approved_workouts(
+                    access_token, plan.week_start, plan.timezone
+                ),
+            )
         return PlanProposalDecisionResponse.model_validate(
             await self._repository.approve_plan_proposal(
                 access_token,

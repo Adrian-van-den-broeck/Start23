@@ -19,6 +19,8 @@ _REQUIRED_HOURS = {
     Discipline.BIKE: 48,
     Discipline.SWIM: 48,
 }
+# How far a session outside a week can reach into it under this policy.
+LONGEST_REQUIRED_INTERVAL = timedelta(hours=max(_REQUIRED_HOURS.values()))
 
 
 @dataclass(frozen=True, slots=True)

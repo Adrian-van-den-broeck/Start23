@@ -105,12 +105,14 @@ WARNING_MESSAGES: Final[Mapping[str, LocalizedText]] = {
     },
     "target_outside_catalog_capacity": {
         "nl": (
-            "De gekozen trainingen sluiten niet precies aan op dit weekvoorstel. "
-            "Controleer de combinatie voor goedkeuring."
+            "De beschikbare trainingen sluiten niet precies aan op het weekdoel. "
+            "Controleer de trainingsduur per sessie en voor de hele week. Bekijk de "
+            "alternatieven of stel goedkeuring uit als de week niet bij je past."
         ),
         "en": (
-            "The chosen workouts do not exactly match this weekly proposal. "
-            "Review the combination before approving."
+            "The available workouts do not exactly match the weekly target. Check "
+            "the duration of each session and the total for the week. Review "
+            "alternatives or hold off on approving if the week does not suit you."
         ),
     },
     "workouts_consolidated_on_available_dates": {

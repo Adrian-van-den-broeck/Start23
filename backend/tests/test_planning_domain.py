@@ -29,14 +29,17 @@ from app.modules.planning.domain import (
     _schedule_is_feasible,
     _selection_load_tolerance,
     build_weekly_plan,
+    canonical_schedule_instant,
     eligible_workouts,
     remaining_workout_deck,
     resolve_target,
     schedule_workouts,
     select_workouts,
     validate_manual_schedule,
+    week_spacing_violations,
 )
 from app.modules.workouts.catalog import (
+    CURRENT_CATALOG,
     REVIEWED_CATALOG,
     TrainingPhase,
     ZoneRequirement,
@@ -226,9 +229,11 @@ def test_genuine_taper_catalog_gap_has_an_actionable_error() -> None:
 
 
 def test_exact_test_date_is_owned_by_fixed_schedule_constraint() -> None:
+    # Scheduling does not depend on protocol lifecycle; the historical v1
+    # calibration template is only a fixture with a fixed test date here.
     swim = next(
         template
-        for template in active_catalog()
+        for template in CURRENT_CATALOG
         if template.id.hex == "56000000000000000000000000000008"
     )
     scheduled = schedule_workouts(
@@ -252,7 +257,7 @@ def test_exact_test_date_is_owned_by_fixed_schedule_constraint() -> None:
 def test_field_test_without_zone_duration_cannot_enter_load_target_selection() -> None:
     swim_test = next(
         template
-        for template in active_catalog()
+        for template in CURRENT_CATALOG
         if template.id.hex == "56000000000000000000000000000008"
     )
 
@@ -1236,6 +1241,125 @@ def test_auto_placement_uses_exact_48_hour_boundary_for_high_repeats(
             },
         )
     assert error.value.code == "rest_or_anti_stack_unsatisfied"
+
+
+# Same-sport high-intensity spacing from BR-006, in whole days at the noon projection.
+_REQUIRED_DAYS = {Discipline.RUN: 3, Discipline.BIKE: 2, Discipline.SWIM: 2}
+_ZONE = "Europe/Amsterdam"
+
+
+def _high_template_snapshot(discipline: Discipline) -> SelectedWorkout:
+    template = next(
+        item
+        for item in active_catalog()
+        if item.discipline is discipline
+        and item.intensity_bucket is IntensityBucket.HIGH
+        and not item.explicit_scheduling_only
+    )
+    return SelectedWorkout(discipline, snapshot_template(template))
+
+
+def _session(
+    discipline: Discipline,
+    day: date,
+    *,
+    workout_id: str | None = None,
+    intensity: IntensityBucket = IntensityBucket.HIGH,
+) -> ScheduledWorkout:
+    return ScheduledWorkout(
+        workout_id=workout_id or f"approved:{uuid4()}",
+        disciplines=frozenset({discipline}),
+        intensity=intensity,
+        starts_at=canonical_schedule_instant(day, timezone_name=_ZONE),
+    )
+
+
+@pytest.mark.parametrize("discipline", list(Discipline))
+@pytest.mark.parametrize("boundary", ["previous_sunday", "next_monday"])
+def test_generation_counts_approved_sessions_across_the_week_boundary(
+    discipline: Discipline,
+    boundary: str,
+) -> None:
+    if boundary == "previous_sunday":
+        neighbour_day, own_day = _WEEK_START - timedelta(days=1), _WEEK_START
+    else:
+        neighbour_day = _WEEK_START + timedelta(days=7)
+        own_day = _WEEK_START + timedelta(days=6)
+    other_sport = next(item for item in Discipline if item is not discipline)
+
+    def schedule(
+        neighbours: tuple[ScheduledWorkout, ...],
+    ) -> tuple[Any, ...]:
+        return schedule_workouts(
+            selected=(_high_template_snapshot(discipline),),
+            available_dates=(own_day,),
+            week_start=_WEEK_START,
+            timezone_name=_ZONE,
+            neighbours=neighbours,
+        )
+
+    assert schedule(())[0].scheduled_date == own_day
+    # Easy sessions and other sports across the boundary do not constrain it.
+    assert schedule(
+        (
+            _session(discipline, neighbour_day, intensity=IntensityBucket.LOW),
+            _session(other_sport, neighbour_day),
+        )
+    )
+    with pytest.raises(PlanningConstraintError) as error:
+        schedule((_session(discipline, neighbour_day),))
+    assert error.value.code == "rest_or_anti_stack_unsatisfied"
+
+
+@pytest.mark.parametrize("discipline", list(Discipline))
+@pytest.mark.parametrize("boundary", ["previous_sunday", "next_monday"])
+def test_layout_validation_uses_existing_thresholds_across_the_week_boundary(
+    discipline: Discipline,
+    boundary: str,
+) -> None:
+    required = _REQUIRED_DAYS[discipline]
+    if boundary == "previous_sunday":
+        neighbour_day = _WEEK_START - timedelta(days=1)
+        allowed = neighbour_day + timedelta(days=required)
+        too_close = allowed - timedelta(days=1)
+    else:
+        neighbour_day = _WEEK_START + timedelta(days=7)
+        allowed = neighbour_day - timedelta(days=required)
+        too_close = allowed + timedelta(days=1)
+    neighbours = (_session(discipline, neighbour_day),)
+
+    assert (
+        validate_manual_schedule(
+            workouts=(_session(discipline, allowed, workout_id="own"),),
+            moved_workout_id=None,
+            neighbours=neighbours,
+        )
+        == ()
+    )
+    with pytest.raises(PlanningConstraintError) as error:
+        validate_manual_schedule(
+            workouts=(_session(discipline, too_close, workout_id="own"),),
+            moved_workout_id="own",
+            neighbours=neighbours,
+        )
+    assert error.value.code == "anti_stack_violation"
+
+
+def test_conflict_between_two_neighbours_is_not_this_weeks_violation() -> None:
+    previous_saturday = _WEEK_START - timedelta(days=2)
+    neighbours = (
+        _session(Discipline.RUN, previous_saturday),
+        _session(Discipline.RUN, previous_saturday + timedelta(days=1)),
+    )
+    own = (_session(Discipline.RUN, _WEEK_START + timedelta(days=3), workout_id="own"),)
+
+    assert week_spacing_violations(own, neighbours) == ()
+    assert (
+        validate_manual_schedule(
+            workouts=own, moved_workout_id=None, neighbours=neighbours
+        )
+        == ()
+    )
 
 
 def test_build_selection_uses_safe_alternative_when_best_load_fit_stacks() -> None:

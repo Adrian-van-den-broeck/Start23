@@ -133,34 +133,34 @@ select jsonb_build_array(
 ) as metric_profiles;
 grant select on zone_model_fixture to service_role;
 
-create temporary table phase_13_calibration_fixture as
+create temporary table two_anchor_calibration_fixture as
 select jsonb_build_array(
   jsonb_build_object(
     'metric_kind', 'run_lthr_bpm',
-    'source_value', '168',
+    'source_value', '180',
     'is_primary', true,
     'boundary_source', 'model_derived',
-    'zone_model_version', 'phase-13-joren-ruleset-1',
+    'zone_model_version', 'start23-two-anchor-hr-zones-1',
     'boundaries', jsonb_build_array(
       jsonb_build_object(
-        'zone_number', 1, 'lower_value', '0', 'upper_value', '137'
+        'zone_number', 1, 'lower_value', null, 'upper_value', '129'
       ),
       jsonb_build_object(
-        'zone_number', 2, 'lower_value', '138', 'upper_value', '150'
+        'zone_number', 2, 'lower_value', '130', 'upper_value', '145'
       ),
       jsonb_build_object(
-        'zone_number', 3, 'lower_value', '151', 'upper_value', '160'
+        'zone_number', 3, 'lower_value', '146', 'upper_value', '162'
       ),
       jsonb_build_object(
-        'zone_number', 4, 'lower_value', '161', 'upper_value', '168'
+        'zone_number', 4, 'lower_value', '163', 'upper_value', '180'
       ),
       jsonb_build_object(
-        'zone_number', 5, 'lower_value', '169', 'upper_value', null
+        'zone_number', 5, 'lower_value', '181', 'upper_value', null
       )
     )
   )
 ) as metric_profiles;
-grant select on phase_13_calibration_fixture to service_role;
+grant select on two_anchor_calibration_fixture to service_role;
 
 select set_config('request.jwt.claims', '{"role":"service_role"}', true);
 set local role service_role;
@@ -247,7 +247,7 @@ select lives_ok(
     jsonb_build_object(
       'activity_id', 'aa000000-0000-0000-0000-000000000105',
       'planned_workout_id', null,
-      'protocol_id', 'start23_week1_run_calibration_v1',
+      'protocol_id', 'start23_week1_run_calibration_v2',
       'discipline', 'run',
       'segment_id', 'comfortable_20min',
       'performed_at', '2026-08-24T10:00:00Z',
@@ -259,7 +259,7 @@ select lives_ok(
       'reported_block_rpe', 4,
       'reported_session_rpe', null,
       'steady_execution', 'yes',
-      'average_heart_rate_bpm', 148,
+      'average_heart_rate_bpm', 145,
       'ending_heart_rate_bpm', null,
       'average_heart_rate_last_20min_bpm', null,
       'average_power_watts', null,
@@ -279,6 +279,31 @@ select lives_ok(
   )$q$,
   'current run calibration observation can be persisted'
 );
+select throws_ok(
+  $q$select public.save_calibration_observation(
+    payload || jsonb_build_object(
+      'segment_id', 'max_20min', 'performed_at', '2026-08-24T10:25:00Z',
+      'target_rpe', 9, 'reported_block_rpe', null, 'average_heart_rate_bpm', 180
+    ),
+    repeat('a', 64)
+  ) from public.calibration_observations
+  where protocol_id = 'start23_week1_run_calibration_v2'
+    and segment_id = 'comfortable_20min'$q$,
+  '23514', 'current calibration result requires reported block RPE',
+  'the maximal run anchor requires a reported block RPE'
+);
+select lives_ok(
+  $q$select public.save_calibration_observation(
+    payload || jsonb_build_object(
+      'segment_id', 'max_20min', 'performed_at', '2026-08-24T10:25:00Z',
+      'target_rpe', 9, 'reported_block_rpe', 9, 'average_heart_rate_bpm', 180
+    ),
+    repeat('a', 64)
+  ) from public.calibration_observations
+  where protocol_id = 'start23_week1_run_calibration_v2'
+    and segment_id = 'comfortable_20min'$q$,
+  'the second run anchor can be persisted for the same calibration activity'
+);
 
 reset role;
 
@@ -290,7 +315,7 @@ select public.save_calibration_evaluation(
   'a0000000-0000-0000-0000-000000000105',
   jsonb_build_object(
     'activity_id', 'aa000000-0000-0000-0000-000000000105',
-    'protocol_id', 'start23_week1_run_calibration_v1',
+    'protocol_id', 'start23_week1_run_calibration_v2',
     'discipline', 'run',
     'ruleset_version', 'phase-13-joren-ruleset-1',
     'status', 'threshold_estimated',
@@ -302,11 +327,11 @@ select public.save_calibration_evaluation(
     ),
     'thresholds', jsonb_build_array(
       jsonb_build_object(
-        'metric_kind', 'run_lthr_bpm', 'value', '168'
+        'metric_kind', 'run_lthr_bpm', 'value', '180'
       )
     ),
-    'zone_model_version', 'phase-13-joren-ruleset-1',
-    'zone_profiles', (select metric_profiles from phase_13_calibration_fixture),
+    'zone_model_version', 'start23-two-anchor-hr-zones-1',
+    'zone_profiles', (select metric_profiles from two_anchor_calibration_fixture),
     'requires_athlete_confirmation', true,
     'review_status', 'pending_athlete_confirmation'
   ),
@@ -314,14 +339,41 @@ select public.save_calibration_evaluation(
 ) as result;
 grant select on field_evaluation to authenticated, service_role;
 
+select throws_ok(
+  $q$select public.save_calibration_evaluation(
+    'a0000000-0000-0000-0000-000000000105',
+    result || jsonb_build_object('zone_model_version', 'phase-13-joren-ruleset-1'),
+    repeat('8', 64)
+  ) from field_evaluation$q$,
+  '23514',
+  'new row for relation "calibration_evaluations" violates check constraint "calibration_evaluations_two_anchor_provenance"',
+  'v2 evaluation persistence rejects the single-anchor zone model'
+);
+
+select throws_ok(
+  $q$select public.save_calculated_zone_profile(
+    'a0000000-0000-0000-0000-000000000105',
+    jsonb_build_object(
+      'discipline', 'run',
+      'source_method', 'start23_week1_run_calibration_v2',
+      'source_quality', 'reviewed_field_threshold',
+      'metric_profiles', (select metric_profiles from two_anchor_calibration_fixture),
+      'input_fingerprint', repeat('9', 64),
+      'calibration_evaluation_id', (select result ->> 'id' from field_evaluation)
+    )
+  )$q$,
+  '23514', 'submaximal calibration provenance is inconsistent',
+  'two-anchor profiles cannot claim reviewed field-test provenance'
+);
+
 create temporary table threshold_acceptance as
 select public.save_calculated_zone_profile(
   'a0000000-0000-0000-0000-000000000105',
   jsonb_build_object(
     'discipline', 'run',
-    'source_method', 'start23_week1_run_calibration_v1',
+    'source_method', 'start23_week1_run_calibration_v2',
     'source_quality', 'submaximal_calibration_estimate',
-    'metric_profiles', (select metric_profiles from phase_13_calibration_fixture),
+    'metric_profiles', (select metric_profiles from two_anchor_calibration_fixture),
     'input_fingerprint', repeat('d', 64),
     'calibration_evaluation_id',
       (select result ->> 'id' from field_evaluation)
@@ -365,7 +417,7 @@ select public.save_calibration_evaluation(
   'a0000000-0000-0000-0000-000000000105',
   jsonb_build_object(
     'activity_id', 'aa000000-0000-0000-0000-000000000105',
-    'protocol_id', 'start23_week1_run_calibration_v1',
+    'protocol_id', 'start23_week1_run_calibration_v2',
     'discipline', 'run',
     'ruleset_version', 'phase-13-joren-ruleset-1',
     'status', 'threshold_estimated',
@@ -377,11 +429,11 @@ select public.save_calibration_evaluation(
     ),
     'thresholds', jsonb_build_array(
       jsonb_build_object(
-        'metric_kind', 'run_lthr_bpm', 'value', '168'
+        'metric_kind', 'run_lthr_bpm', 'value', '180'
       )
     ),
-    'zone_model_version', 'phase-13-joren-ruleset-1',
-    'zone_profiles', (select metric_profiles from phase_13_calibration_fixture),
+    'zone_model_version', 'start23-two-anchor-hr-zones-1',
+    'zone_profiles', (select metric_profiles from two_anchor_calibration_fixture),
     'requires_athlete_confirmation', true,
     'review_status', 'pending_athlete_confirmation'
   ),

@@ -70,6 +70,37 @@ def test_python_and_database_lifecycle_registries_are_exactly_aligned() -> None:
             _sql(),
         )
     }
+    # Later forward-only migrations may register protocols or retire them.
+    for path in sorted(_MIGRATIONS.glob("*.sql")):
+        if path.name <= _CREATION_MIGRATION.name:
+            continue
+        sql = _sql(path)
+        for insert in re.findall(
+            r"insert into private\.calibration_protocol_lifecycle\s*\("
+            r"[^)]*\)\s*values(.*?);",
+            sql,
+            flags=re.S,
+        ):
+            rows.update(
+                {
+                    protocol_id: (discipline, protocol_type, lifecycle)
+                    for protocol_id, discipline, protocol_type, lifecycle in (
+                        re.findall(
+                            r"\(\s*'([^']+)'\s*,\s*'([^']+)'\s*,\s*'([^']+)'"
+                            r"\s*,\s*'([^']+)'\s*\)",
+                            insert,
+                        )
+                    )
+                }
+            )
+        for lifecycle, ids in re.findall(
+            r"update private\.calibration_protocol_lifecycle\s+set lifecycle = "
+            r"'([^']+)'\s+where protocol_id in \(([^)]*)\)",
+            sql,
+        ):
+            for protocol_id in re.findall(r"'([^']+)'", ids):
+                discipline, protocol_type, _ = rows[protocol_id]
+                rows[protocol_id] = (discipline, protocol_type, lifecycle)
     assert rows == expected
     assert {
         protocol_id
@@ -79,6 +110,9 @@ def test_python_and_database_lifecycle_registries_are_exactly_aligned() -> None:
         "start23_run_threshold_30min_v1",
         "start23_bike_ftp_30min_v1",
         "start23_bike_fthr_20min_v1",
+        # Superseded by the two-anchor v2 calibration on 2026-11-28.
+        "start23_week1_run_calibration_v1",
+        "start23_week1_bike_calibration_v1",
     }
 
 

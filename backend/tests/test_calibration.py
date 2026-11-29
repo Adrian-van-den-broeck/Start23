@@ -450,27 +450,20 @@ def _save_submaximal_calibration(
     activity_id: UUID,
     *,
     average_heart_rate_bpm: int = 148,
+    max_heart_rate_bpm: int = 172,
 ) -> None:
-    protocol_id = f"start23_week1_{discipline}_calibration_v1"
+    protocol_id = (
+        "start23_week1_swim_calibration_v1"
+        if discipline == "swim"
+        else f"start23_week1_{discipline}_calibration_v2"
+    )
     segments: tuple[tuple[str, int, dict[str, object]], ...]
-    if discipline == "run":
-        segments = (
-            ("warmup", 3, {"duration_seconds": 600}),
-            (
-                "comfortable_20min",
-                4,
-                {
-                    "duration_seconds": 1200,
-                    "reported_block_rpe": 4,
-                    "steady_execution": "yes",
-                    "average_heart_rate_bpm": average_heart_rate_bpm,
-                },
-            ),
-            ("cooldown", 2, {"duration_seconds": 600}),
+    if discipline in {"run", "bike"}:
+        max_segment, max_seconds = (
+            ("max_20min", 1200) if discipline == "run" else ("max_30min", 1800)
         )
-    elif discipline == "bike":
         segments = (
-            ("warmup", 3, {"duration_seconds": 900}),
+            ("warmup", 3, {"duration_seconds": 300}),
             (
                 "comfortable_20min",
                 4,
@@ -481,7 +474,17 @@ def _save_submaximal_calibration(
                     "average_heart_rate_bpm": average_heart_rate_bpm,
                 },
             ),
-            ("cooldown", 2, {"duration_seconds": 600}),
+            (
+                max_segment,
+                10,
+                {
+                    "duration_seconds": max_seconds,
+                    "reported_block_rpe": 10,
+                    "steady_execution": "yes",
+                    "average_heart_rate_bpm": max_heart_rate_bpm,
+                },
+            ),
+            ("cooldown", 2, {"duration_seconds": 300}),
         )
     else:
         segments = (
@@ -822,7 +825,7 @@ def test_selectable_protocol_matrix_matches_current_phase_13_measurements(
 
     assert run.status_code == bike.status_code == swim.status_code == 200
     assert [item["protocol_id"] for item in run.json()] == [
-        "start23_week1_run_calibration_v1"
+        "start23_week1_run_calibration_v2"
     ]
     assert run.json()[0]["guidance_modes"] == ["heart_rate"]
     assert run.json()[0]["required_observation_type"] == ("average_heart_rate_and_rpe")
@@ -832,7 +835,7 @@ def test_selectable_protocol_matrix_matches_current_phase_13_measurements(
         "confirmation_creates_pending_proposal"
     )
     assert [item["protocol_id"] for item in bike.json()] == [
-        "start23_week1_bike_calibration_v1"
+        "start23_week1_bike_calibration_v2"
     ]
     assert bike.json()[0]["guidance_modes"] == ["heart_rate", "combined"]
     assert all("rpe_only" not in protocol["guidance_modes"] for protocol in swim.json())
@@ -864,7 +867,11 @@ def test_current_submaximal_calibration_end_to_end_creates_pending_proposal(
 ) -> None:
     client, athlete_id, _ = calibration_context
     activity_id = uuid4()
-    expected_protocol_id = f"start23_week1_{discipline}_calibration_v1"
+    expected_protocol_id = (
+        "start23_week1_swim_calibration_v1"
+        if discipline == "swim"
+        else f"start23_week1_{discipline}_calibration_v2"
+    )
     options = client.get(
         f"/api/v1/onboarding/zone-options/{discipline}",
         headers=_headers(),
@@ -939,6 +946,7 @@ def test_submaximal_threshold_below_140_is_warning_not_rejection(
         "run",
         activity_id,
         average_heart_rate_bpm=120,
+        max_heart_rate_bpm=136,
     )
 
     response = client.post(
@@ -946,7 +954,7 @@ def test_submaximal_threshold_below_140_is_warning_not_rejection(
         headers=_headers(),
         json={
             "activity_id": str(activity_id),
-            "protocol_id": "start23_week1_run_calibration_v1",
+            "protocol_id": "start23_week1_run_calibration_v2",
         },
     )
 
@@ -992,7 +1000,7 @@ def test_current_observation_contract_requires_measured_hr_or_swim_time(
             reported_block_rpe=4,
             duration_seconds=1200,
         ),
-        "protocol_id": "start23_week1_run_calibration_v1",
+        "protocol_id": "start23_week1_run_calibration_v2",
     }
     swim_payload = {
         **_segment_payload(
@@ -1050,7 +1058,7 @@ def test_field_test_protocol_must_match_discipline_and_guidance(
     assert wrong_discipline.status_code == 422
     assert protocols.status_code == 200
     assert {item["protocol_id"] for item in protocols.json()} == {
-        "start23_week1_bike_calibration_v1"
+        "start23_week1_bike_calibration_v2"
     }
     assert all(
         segment["rpe_display_label"].startswith(
@@ -1070,7 +1078,7 @@ def test_observation_retry_is_idempotent_and_conflicting_revision_is_rejected(
     activity_id = uuid4()
     payload = {
         **_segment_payload(activity_id, "warmup", 3, duration_seconds=600),
-        "protocol_id": "start23_week1_run_calibration_v1",
+        "protocol_id": "start23_week1_run_calibration_v2",
     }
     first = client.post(
         "/api/v1/calibration/observations",
@@ -1147,7 +1155,7 @@ def test_threshold_confirmation_is_owned_idempotent_and_keeps_zones_pending(
         headers=_headers(),
         json={
             "activity_id": str(activity_id),
-            "protocol_id": "start23_week1_run_calibration_v1",
+            "protocol_id": "start23_week1_run_calibration_v2",
         },
     ).json()
     path = f"/api/v1/calibration/evaluations/{evaluation['id']}/threshold/confirm"
@@ -1183,7 +1191,7 @@ def test_threshold_rejection_creates_no_zone_profile(
         headers=_headers(),
         json={
             "activity_id": str(activity_id),
-            "protocol_id": "start23_week1_run_calibration_v1",
+            "protocol_id": "start23_week1_run_calibration_v2",
         },
     ).json()
 
@@ -1215,7 +1223,7 @@ def test_insufficient_current_observation_is_preserved_and_evaluates_fail_closed
     ):
         payload.update(
             {
-                "protocol_id": "start23_week1_run_calibration_v1",
+                "protocol_id": "start23_week1_run_calibration_v2",
                 "discipline": "run",
             }
         )
@@ -1233,7 +1241,7 @@ def test_insufficient_current_observation_is_preserved_and_evaluates_fail_closed
         headers=_headers(),
         json={
             "activity_id": str(activity_id),
-            "protocol_id": "start23_week1_run_calibration_v1",
+            "protocol_id": "start23_week1_run_calibration_v2",
         },
     )
 

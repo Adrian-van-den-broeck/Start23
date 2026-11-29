@@ -3,11 +3,13 @@
 from collections.abc import Iterator
 from dataclasses import dataclass
 from datetime import datetime, timedelta, timezone
+from typing import cast
 from uuid import UUID, uuid4
 
 import jwt
 import pytest
 from cryptography.hazmat.primitives.asymmetric import ec
+from fastapi import FastAPI
 from fastapi.testclient import TestClient
 from jwt import PyJWK, PyJWKClient
 from jwt.algorithms import ECAlgorithm
@@ -15,6 +17,10 @@ from jwt.algorithms import ECAlgorithm
 from app.core.config import Settings
 from app.core.security import SupabaseAccessTokenVerifier
 from app.main import create_app
+from app.modules.identity.repository import (
+    AthleteIdentityResolutionError,
+    AthleteIdentityUnavailableError,
+)
 
 _KEY_ID = "test-signing-key"
 
@@ -242,3 +248,36 @@ def test_request_input_cannot_override_verified_identity(
     assert response.json()["athlete_id"] == str(auth_context.athlete_id)
     assert response.json()["athlete_id"] != str(attacker_id)
     assert "id" not in response.json()
+
+
+@pytest.mark.parametrize(
+    ("error", "status_code"),
+    [
+        (AthleteIdentityUnavailableError(), 503),
+        (AthleteIdentityResolutionError(), 401),
+    ],
+)
+def test_identity_service_outage_is_not_reported_as_rejected_credentials(
+    auth_context: AuthenticationTestContext,
+    error: AthleteIdentityResolutionError,
+    status_code: int,
+) -> None:
+    """A timeout must stay retryable so the app keeps the athlete signed in."""
+
+    class FailingIdentityRepository:
+        async def resolve_current_athlete_id(self, access_token: str) -> UUID:
+            raise error
+
+        async def aclose(self) -> None:
+            return None
+
+    app = cast(FastAPI, auth_context.client.app)
+    app.state.athlete_identity_repository = FailingIdentityRepository()
+
+    response = auth_context.client.get(
+        "/api/v1/me",
+        headers={"Authorization": f"Bearer {_create_token(auth_context)}"},
+    )
+
+    assert response.status_code == status_code
+    assert ("www-authenticate" in response.headers) is (status_code == 401)

@@ -192,3 +192,25 @@ JOREN_PLANNING_RULESET_V2 = PhysiologySpecification(
     ),
     production_review=None,
 )
+
+
+# The 2026-11-28 owner decision replaces the single-block RPE-anchor estimate
+# for new run/bike calibrations. Phase 13 remains the ruleset for load and
+# planning; only the calibration zone model and protocols change.
+TWO_ANCHOR_HR_ZONES_V1 = PhysiologySpecification(
+    version=RulesetVersion("start23-two-anchor-hr-zones-1"),
+    status=SpecificationStatus.APPROVED,
+    approved_rules=PHASE_13_RULESET_V1.approved_rules,
+    evidence_references=(
+        "docs/requirements/start23-two-anchor-hr-zones-1.md",
+        "docs/trainings/START23_CALIBRATION_RUN_WEEK1_V2.csv",
+        "docs/trainings/START23_CALIBRATION_BIKE_WEEK1_V2.csv",
+    ),
+    applicability=PHASE_13_RULESET_V1.applicability,
+    contraindications=PHASE_13_RULESET_V1.contraindications,
+    test_references=(
+        "backend/tests/physiology/test_two_anchor.py",
+        "backend/tests/calibration/test_domain.py",
+    ),
+    production_review=None,
+)

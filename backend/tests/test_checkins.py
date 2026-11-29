@@ -343,3 +343,54 @@ def test_goal_achievement_is_explicit_and_owner_authenticated(
 
     assert response.status_code == 200
     assert response.json()["status"] == "active"
+
+
+def test_completed_checkin_replays_its_attached_proposal_without_regenerating() -> None:
+    """A lost response after attachment must not strand the pending review."""
+    import asyncio
+    from typing import cast
+
+    from app.modules.checkins.service import CheckInService
+    from app.modules.coach.context import DisabledCheckInContextCoach
+    from app.modules.planning.service import PlanningService
+
+    owners = {"athlete-a": uuid4(), "athlete-b": uuid4()}
+    repository = MemoryCheckInRepository(owners)
+    started = asyncio.run(repository.start_or_resume("athlete-a", date(2026, 8, 3)))
+    checkin_id = UUID(started["id"])
+    proposal_id = uuid4()
+    repository.rows[checkin_id].update(
+        status="completed",
+        plan_proposal_id=str(proposal_id),
+        completed_at=datetime.now(timezone.utc).isoformat(),
+    )
+    replayed = object()
+
+    class AttachedProposalPlanning:
+        def __init__(self) -> None:
+            self.reads: list[tuple[str, UUID]] = []
+
+        async def get_plan_proposal(self, access_token: str, value: UUID) -> object:
+            self.reads.append((access_token, value))
+            return replayed
+
+        async def generate_checkin_proposal(self, *args: Any, **kwargs: Any) -> None:
+            raise AssertionError("a completed check-in must not generate again")
+
+    planning = AttachedProposalPlanning()
+    service = CheckInService(
+        repository,
+        cast(PlanningService, planning),
+        DisabledCheckInContextCoach(),
+    )
+
+    result = asyncio.run(
+        service.generate_plan_proposal("athlete-a", owners["athlete-a"], checkin_id)
+    )
+
+    assert result is replayed
+    assert planning.reads == [("athlete-a", proposal_id)]
+    with pytest.raises(CheckInRepositoryNotFoundError):
+        asyncio.run(
+            service.generate_plan_proposal("athlete-b", owners["athlete-b"], checkin_id)
+        )

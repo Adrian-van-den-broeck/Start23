@@ -437,6 +437,8 @@ Hier is \(M\) de drempelwaarde en `round` afronding op een hele eenheid met halv
 
 Voor oplopende metrics gelden de intervallen `[onder, boven)`, waarbij Zone 5 open eindigt. Voor tempo gelden omgekeerde intervallen: een gedeelde grens hoort altijd bij de fysiologisch intensievere zone. FTP boven 120% van de drempel krijgt bovendien een `supramaximal`-markering.
 
+Deze ratio's horen bij `start23-zone-model-1.0` (bekende waarden en de CSS-veldtest). Kalibraties gebruiken andere, eigen versies: de week-1-zwemkalibratie gebruikt de Phase 13-ankers (`phase-13-joren-ruleset-1`, zones op 82/89/95% van de drempel) en de loop- en fietskalibratie v2 gebruiken `start23-two-anchor-hr-zones-1` (zie 11.4).
+
 High-level beslissing: één profiel heeft vijf aaneengesloten zones, is versieerbaar, bevat broninformatie en wordt nooit stil overschreven.
 
 Verschil met de PDF: de PDF definieert alleen de disciplines en globale metrics. De huidige code voegt concrete, versievaste Zone 1-5-ratio's, afronding, grensbezit, historie en pending goedkeuring toe.
@@ -1015,13 +1017,24 @@ Goedkeuring van een testdatum verandert geen zones. Eerst moet de test worden ui
 
 ### 11.4 Submaximale kalibratie
 
-Week-1-kalibratie gebruikt comfortabele en steady RPE-blokken voor lopen,
-fietsen of zwemmen. Het systeem controleert compleetheid, uitvoering en
-datakwaliteit. Lopen en fietsen vereisen de gemiddelde hartslag van hetzelfde
-blok; zwemmen vereist verstreken tijd en afstand. De goedgekeurde
+Sinds 2026-11-28 meten lopen en fietsen twee ankers rechtstreeks
+(`start23_week1_run_calibration_v2` en `start23_week1_bike_calibration_v2`):
+5 min opwarmen, 20 min zone 2, een verplicht maximaal blok (20 min lopen,
+30 min fietsen) en 5 min uitlopen. De gemiddelde hartslag van het zone 2 blok
+is de bovengrens van zone 2; de gemiddelde hartslag van het maximale blok is de
+LTHR (bovengrens van zone 4). De grens tussen zone 3 en 4 ligt in het midden,
+naar beneden afgerond. Voorbeeld: 145 en 180 geven Z1 <=129, Z2 130-145,
+Z3 146-162, Z4 163-180, Z5 >=181. Zonemodel en bewijsversie zijn
+`start23-two-anchor-hr-zones-1`; de regelset voor belasting en planning blijft
+`phase-13-joren-ruleset-1`. Details en open punten:
+`docs/requirements/start23-two-anchor-hr-zones-1.md`. De v1-loop- en
+fietskalibratie zijn historisch en alleen nog leesbaar.
+
+De week-1-zwemkalibratie (v1) gebruikt comfortabele en steady RPE-blokken. Het systeem controleert compleetheid, uitvoering en
+datakwaliteit en vereist verstreken tijd en afstand. De goedgekeurde
 `phase-13-joren-ruleset-1`-ankers berekenen deterministisch een geschatte
-drempel en vijf zones. Een hartslagdrempel onder 140 bpm krijgt de expliciete
-waarschuwing `calculated_threshold_unusually_low`.
+CSS en vijf zones. Een hartslagdrempel onder 140 bpm (lopen en fietsen, ook in
+v2) krijgt de expliciete waarschuwing `calculated_threshold_unusually_low`.
 
 Het resultaat heet `THRESHOLD_ESTIMATED` en de zones blijven
 `PENDING_ATHLETE_CONFIRMATION`. Bevestiging van de drempel maakt alleen een
