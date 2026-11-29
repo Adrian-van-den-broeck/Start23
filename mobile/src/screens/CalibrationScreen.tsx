@@ -1281,9 +1281,13 @@ export function CalibrationScreen({ accessToken, onBack, onSignOut }: Props) {
                   <ActionButton
                     label={t('calibration.newAttempt')}
                     onPress={() => setStage('feedback')}
-                    secondary={decisionOpen}
+                    secondary={decisionOpen || zonesActivated}
                   />
-                  <Button label={t('calibration.back')} onPress={onBack} variant={studioPresentation ? 'tertiary' : 'outline'} />
+                  {zonesActivated ? (
+                    <ActionButton label={t('calibration.continue')} onPress={onBack} />
+                  ) : (
+                    <Button label={t('calibration.back')} onPress={onBack} variant={studioPresentation ? 'tertiary' : 'outline'} />
+                  )}
                 </Panel>
               ) : null}
             </>

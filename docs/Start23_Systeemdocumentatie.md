@@ -714,6 +714,8 @@ IDs(S)
 
 Deze automatische uitkomst bepaalt ook het vaste aantal en de disciplinecompositie van een swipe draft.
 
+Een selectie, automatisch of via swipes, is alleen geldig als de afwijking van het interne weekdoel kleiner is dan de kleinste belasting van een automatisch selecteerbare training in het deck. De waarschuwing `target_outside_catalog_capacity` gebruikt dezelfde grens: een kleinere afwijking is onvermijdelijk bij discrete catalogusbelasting en geeft geen waarschuwing.
+
 ### 8.5 Swipe draft
 
 De server bewaart beslisgeschiedenis, geaccepteerde kaarten, gepasseerde kaarten, actuele kaart, vaste compositie, beschikbaarheid, contextfingerprint en revisie.

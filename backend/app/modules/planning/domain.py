@@ -713,6 +713,20 @@ def _selection_policy_valid(
     )
 
 
+def _selection_load_tolerance(deck: tuple[WorkoutTemplate, ...]) -> Decimal:
+    """Return the deviation from the weekly target a selection may not reach.
+
+    Catalog loads are discrete, so a selection rarely lands exactly on the
+    target. The smallest automatically selectable load is the step size below
+    which no other combination could fit the target any closer.
+    """
+    return min(
+        require_planned_load(item).value
+        for item in deck
+        if not item.explicit_scheduling_only
+    )
+
+
 def _has_zone_five(template: WorkoutTemplate) -> bool:
     return TrainingZone.ZONE_5 in template.reviewed_zone_numbers or any(
         segment.zone_target is TrainingZone.ZONE_5 for segment in template.segments
@@ -1030,7 +1044,7 @@ def select_workouts(
                 and _has_zone_five(item)
                 for item in automatic
             ),
-            minimum_load=min(require_planned_load(item).value for item in automatic),
+            minimum_load=_selection_load_tolerance(automatic),
             discipline_caps=discipline_caps,
         ):
             raise PlanningConstraintError(
@@ -1720,7 +1734,9 @@ def build_weekly_plan(
                 ),
             )
         )
-    if planned_load.value != target.target.value:
+    # Only warn when the week falls outside the tolerance the selection policy
+    # accepts; a difference smaller than one catalog step is not actionable.
+    if abs(planned_load.value - target.target.value) >= _selection_load_tolerance(deck):
         warnings.append(
             PlanningWarning(
                 rule_id=RuleId.PROGRESSIVE_LOAD,

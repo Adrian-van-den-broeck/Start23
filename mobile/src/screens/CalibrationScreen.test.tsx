@@ -489,6 +489,22 @@ describe('Batch 11 calibration lifecycle separation', () => {
     await fireEvent.press(screen.getByRole('button', { name: 'Zones bevestigen' }));
     await waitFor(() => expect(approveZoneProposal).toHaveBeenCalledWith('athlete-token', 'zone-proposal-id', 'active-zone-id'));
   });
+  test('after zone activation the result offers a primary continue action that leaves the screen', async () => {
+    jest.mocked(getCalibrationStatus).mockResolvedValue({ setups: [setup], evaluations: [evaluation], threshold_decisions: [] });
+    jest.mocked(confirmCalibrationThreshold).mockResolvedValue({ evaluation_id: evaluation.id, state: 'accepted',
+      zone_profile_id: 'pending-zone-id', zone_proposal_id: 'zone-proposal-id', base_zone_profile_id: 'active-zone-id',
+      decided_at: '2026-09-21T10:40:00Z', zone_proposal_state: 'pending' });
+    jest.mocked(approveZoneProposal).mockResolvedValue({} as never);
+    const screen = await render(<CalibrationScreen {...props} />);
+    await fireEvent.press(await screen.findByRole('button', { name: /Bekijk/ }));
+    await fireEvent.press(screen.getByRole('button', { name: 'Drempel bevestigen' }));
+    const confirmZones = await screen.findByRole('button', { name: 'Zones bevestigen' });
+    expect(screen.queryByRole('button', { name: 'Ga verder' })).toBeNull();
+    await fireEvent.press(confirmZones);
+    await screen.findByText(/zoneprofiel is nu actief/);
+    await fireEvent.press(screen.getByRole('button', { name: 'Ga verder' }));
+    expect(props.onBack).toHaveBeenCalledTimes(1);
+  });
 });
 
 // Read-only CalibrationService.protocols projections, retained with Batch 11 provenance.

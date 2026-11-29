@@ -97,6 +97,7 @@ export default defineDictionary({
   'calibration.loading': 'Test laden…',
   'calibration.caption': 'Test & kalibratie',
   'calibration.back': 'Terug',
+  'calibration.continue': 'Ga verder',
   'calibration.empty.title': 'Geen protocol gekozen',
   'calibration.empty.body':
     'Kies tijdens de intake eerst een veldtest of Week-1-kalibratie. RPE-only en bekende waarden hebben geen protocoluitvoering.',
@@ -270,6 +271,7 @@ export default defineDictionary({
   'calibration.loading': 'Loading test…',
   'calibration.caption': 'Test & calibration',
   'calibration.back': 'Back',
+  'calibration.continue': 'Continue',
   'calibration.empty.title': 'No protocol chosen',
   'calibration.empty.body':
     'First choose a field test or Week 1 calibration during the intake. RPE only and known values have no protocol to perform.',

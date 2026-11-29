@@ -27,6 +27,7 @@ from app.modules.planning.domain import (
     _bounded_selection,
     _injury_adjusted_target,
     _schedule_is_feasible,
+    _selection_load_tolerance,
     build_weekly_plan,
     eligible_workouts,
     remaining_workout_deck,
@@ -40,6 +41,7 @@ from app.modules.workouts.catalog import (
     TrainingPhase,
     ZoneRequirement,
     active_catalog,
+    require_planned_load,
     snapshot_template,
 )
 
@@ -1503,3 +1505,52 @@ def test_injury_target_uses_private_sport_caps_and_keeps_transfer_low_only() -> 
     assert adjusted.discipline_caps[Discipline.SWIM].value == Decimal("66")
     assert adjusted.desired_high_fraction.value <= Decimal("0.20")
     assert disciplines == replacements == frozenset({Discipline.BIKE, Discipline.SWIM})
+
+
+@pytest.mark.parametrize("baseline", [40, 60, 90, 120])
+def test_week_within_one_catalog_step_of_target_has_no_capacity_warning(
+    baseline: int,
+) -> None:
+    # Catalog loads are discrete, so a fitted week rarely equals the target
+    # exactly. Only a deviation the selection policy would reject is a warning.
+    draft = build_weekly_plan(
+        week_start=_WEEK_START,
+        timezone_name="UTC",
+        race_date=date(2026, 12, 6),
+        catalog=active_catalog(REVIEWED_CATALOG),
+        prior_loads=(),
+        goal_disciplines=frozenset(Discipline),
+        confirmed_injuries=frozenset(),
+        zone_capabilities=_capabilities(),
+        available_dates=_availability(),
+        onboarding_baseline=starting_baseline(
+            {sport: Decimal(baseline) for sport in Discipline}
+        ),
+    )
+
+    assert draft.planned_load.value != draft.target.target.value
+    assert "target_outside_catalog_capacity" not in {
+        warning.code for warning in draft.warnings
+    }
+
+
+def test_selection_load_tolerance_ignores_explicit_field_tests() -> None:
+    automatic = [
+        template
+        for template in active_catalog(REVIEWED_CATALOG)
+        if not template.explicit_scheduling_only
+        and template.internal_planned_load is not None
+    ]
+    lightest = min(automatic, key=lambda item: require_planned_load(item).value)
+    lighter_test = replace(
+        lightest,
+        id=uuid4(),
+        template_key=uuid4(),
+        explicit_scheduling_only=True,
+        internal_planned_load=InternalLoad(require_planned_load(lightest).value / 2),
+    )
+
+    assert (
+        _selection_load_tolerance((lighter_test, *automatic))
+        == require_planned_load(lightest).value
+    )
