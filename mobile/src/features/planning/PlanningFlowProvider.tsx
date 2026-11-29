@@ -13,14 +13,21 @@ type PlanningFlowProps = PropsWithChildren<{
   // Local lifetime isolation only; never sent to the planning API.
   athleteIdentity?: string;
   initialOnboarding?: OnboardingState;
+  planningActivityVersion?: number;
 }>;
 
-function PlanningOwner({ accessToken, initialOnboarding, children }: PlanningFlowProps) {
-  const controller = usePlanningController(accessToken, initialOnboarding);
+function PlanningOwner({ accessToken, initialOnboarding, planningActivityVersion = 0, children }: PlanningFlowProps) {
+  const controller = usePlanningController(accessToken, initialOnboarding, planningActivityVersion);
   const { language } = useLanguage();
   const calendar = useCalendarController(accessToken, language, controller.setError);
   const { invalidateCalendarRange, replaceApprovedPlan } = calendar;
   const previousPlan = useRef<WeeklyPlan | null>(null);
+  const previousActivityVersion = useRef(planningActivityVersion);
+  useEffect(() => {
+    if (previousActivityVersion.current === planningActivityVersion) return;
+    previousActivityVersion.current = planningActivityVersion;
+    invalidateCalendarRange();
+  }, [invalidateCalendarRange, planningActivityVersion]);
   // Approved calendar data is reusable across roots, but a changed approved
   // plan context invalidates it. Pending draft edits alone do not reload it.
   useEffect(() => {
@@ -49,6 +56,12 @@ export function usePlanningFlow(): PlanningController {
   const value = useContext(PlanningContext);
   if (!value) throw new Error('usePlanningFlow must be used inside PlanningFlowProvider');
   return value;
+}
+
+// For screens that can also render outside the training flow, such as the
+// weekly check-in in the legacy shell.
+export function useOptionalPlanningFlow(): PlanningController | null {
+  return useContext(PlanningContext);
 }
 
 export function usePlanningCalendar() {

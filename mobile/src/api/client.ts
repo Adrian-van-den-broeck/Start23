@@ -43,6 +43,7 @@ type ErrorEnvelope = {
   error?: {
     code?: string;
     message?: string;
+    request_id?: string;
     details?: {
       violations?: Array<{
         location?: string[];
@@ -57,6 +58,7 @@ class ApiRequestError extends Error {
     message: string,
     readonly status: number | null,
     readonly code: string | null,
+    readonly requestId: string | null = null,
   ) {
     super(message);
     this.name = 'ApiRequestError';
@@ -128,6 +130,8 @@ function deterministicErrorMessage(code: string | undefined): string | null {
       return translate('errors.capacityUnsatisfied');
     case 'average_heart_rate_immutable':
       return translate('errors.heartRateImmutable');
+    case 'pioneer_code_invalid':
+      return translate('errors.pioneerCodeInvalid');
     default:
       return null;
   }
@@ -162,7 +166,7 @@ async function request<T>(
     );
   }
   if (!response.ok) {
-    const body = (await response.json().catch(() => ({}))) as ErrorEnvelope;
+    const body = ((await response.json().catch(() => null)) ?? {}) as ErrorEnvelope;
     const message =
       validationMessage(body) ??
       deterministicErrorMessage(body.error?.code) ??
@@ -177,6 +181,9 @@ async function request<T>(
       message,
       response.status,
       body.error?.code ?? null,
+      typeof body.error?.request_id === 'string' && /^[\da-f]{8}(?:-[\da-f]{4}){3}-[\da-f]{12}$/i.test(body.error.request_id)
+        ? body.error.request_id
+        : null,
     );
   }
   if (response.status === 204) return undefined as T;
@@ -189,8 +196,9 @@ function wait(milliseconds: number): Promise<void> {
 
 export async function getOnboarding(
   accessToken: string,
+  options: { initialReadiness?: boolean } = {},
 ): Promise<OnboardingState> {
-  const retryDelays = [400, 1200];
+  const retryDelays = options.initialReadiness ? [400, 1200, 3000] : [400, 1200];
   for (let attempt = 0; ; attempt += 1) {
     try {
       return await request(accessToken, '/api/v1/onboarding');

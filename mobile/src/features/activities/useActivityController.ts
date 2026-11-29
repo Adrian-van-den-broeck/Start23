@@ -5,7 +5,9 @@ import {
 } from '../../api/client';
 import type { CompletedActivity, Discipline, PlannedExternalActivity, PlannedWorkout } from '../../api/types';
 import { translate } from '../../i18n/runtime';
+import { fromWallClock, toWallClock } from '../../lib/zonedTime';
 import { activityCreateInput, newIdempotencyKey } from './activityCreateInput';
+import { distanceInputValue } from '../../lib/distance';
 
 function isoDate(value: Date): string {
   const year = value.getFullYear();
@@ -32,7 +34,9 @@ export function useActivityController(accessToken: string) {
   const [discipline, setDiscipline] = useState<Discipline>('run');
   const [duration, setDuration] = useState('45');
   const [distance, setDistance] = useState('');
-  const [startedAt, setStartedAt] = useState(() => new Date().toISOString());
+  const [startedAt, setStartedAtValue] = useState(() => new Date().toISOString());
+  const startEdited = useRef(false);
+  const [planningActivityVersion, setPlanningActivityVersion] = useState(0);
   const [athleteTimezone, setAthleteTimezone] = useState('');
   const [idempotencyKey, setIdempotencyKey] = useState(newIdempotencyKey);
   const [createdActivityId, setCreatedActivityId] = useState<string | null>(null);
@@ -90,7 +94,7 @@ export function useActivityController(accessToken: string) {
     // Later mounts keep the same unresolved form and logical attempt.
     if (!activityEntered.current) {
       activityEntered.current = true;
-      setStartedAt(new Date().toISOString());
+      setStartedAtValue(new Date().toISOString());
     }
     setBusy(true);
     try { await load(); }
@@ -120,13 +124,32 @@ export function useActivityController(accessToken: string) {
     return promise;
   }, []);
 
+  const setStartedAt = (value: string) => {
+    startEdited.current = true;
+    setStartedAtValue(value);
+  };
   const selectWorkout = (workout: PlannedWorkout | null) => {
     setSelectedWorkout(workout);
     setSelectedExternal(null);
     if (workout) {
       setDiscipline(workout.discipline);
       setDuration(workout.duration_minutes === null ? '' : String(Number(workout.duration_minutes)));
-      setDistance(workout.distance_meters === null ? '' : String(workout.distance_meters));
+      setDistance(distanceInputValue(workout.distance_meters, workout.discipline));
+    }
+    if (startEdited.current || !athleteTimezone) return;
+    const now = new Date();
+    const localNow = toWallClock(now, athleteTimezone);
+    const today = new Date(Date.UTC(localNow.year, localNow.month - 1, localNow.day)).toISOString().slice(0, 10);
+    if (workout && workout.scheduled_date < today) {
+      const scheduled = new Date(`${workout.scheduled_date}T00:00:00Z`);
+      setStartedAtValue(fromWallClock({
+        ...localNow,
+        year: scheduled.getUTCFullYear(),
+        month: scheduled.getUTCMonth() + 1,
+        day: scheduled.getUTCDate(),
+      }, athleteTimezone).toISOString());
+    } else {
+      setStartedAtValue(now.toISOString());
     }
   };
   const selectExternal = (activity: PlannedExternalActivity) => {
@@ -135,6 +158,7 @@ export function useActivityController(accessToken: string) {
     setDiscipline(activity.discipline);
     setDuration(String(Number(activity.duration_minutes)));
     setDistance('');
+    if (!startEdited.current) setStartedAtValue(new Date().toISOString());
   };
 
   const save = async () => {
@@ -154,7 +178,8 @@ export function useActivityController(accessToken: string) {
       setCreatedActivityId(created.id);
       setSelectedWorkout(null);
       setSelectedExternal(null);
-      setStartedAt(new Date().toISOString());
+      startEdited.current = false;
+      setStartedAtValue(new Date().toISOString());
       await load(access);
     } catch (caught) {
       if (alive.current) setError(caught instanceof Error ? caught.message : translate('activityText.saveFailed'));
@@ -178,8 +203,11 @@ export function useActivityController(accessToken: string) {
       }
       const activity = activities.find(candidate => candidate.id === activityId);
       if (!activity) throw new Error(translate('activityText.unavailable'));
-      await submitActivityRpeWithRefresh(access, activity, rpe, averageHeartRate);
+      const updated = await submitActivityRpeWithRefresh(access, activity, rpe, averageHeartRate);
       if (!alive.current) return;
+      if (updated.planned_workout_id && activity.processing_state === 'awaiting_rpe') {
+        setPlanningActivityVersion(value => value + 1);
+      }
       if (createdActivityId === activityId) {
         setCreatedActivityId(null);
         setIdempotencyKey(newIdempotencyKey());
@@ -199,7 +227,12 @@ export function useActivityController(accessToken: string) {
     const access = token.current;
     setBusy(true);
     setError(null);
-    try { await confirmActivityMatch(access, activityId, workoutId); if (alive.current) await load(access); }
+    try {
+      await confirmActivityMatch(access, activityId, workoutId);
+      if (!alive.current) return;
+      setPlanningActivityVersion(value => value + 1);
+      await load(access);
+    }
     catch (caught) { if (alive.current) setError(caught instanceof Error ? caught.message : translate('activityText.matchFailed')); }
     finally { if (alive.current) setBusy(false); }
   };
@@ -207,7 +240,7 @@ export function useActivityController(accessToken: string) {
   return {
     activities, workouts, externalActivities, selectedWorkout, selectedExternal,
     discipline, setDiscipline, duration, setDuration, distance, setDistance, startedAt, setStartedAt,
-    athleteTimezone, busy, error, heartRateByActivity, setHeartRateByActivity, pendingRpe, feedbackActivity,
+    athleteTimezone, busy, error, heartRateByActivity, setHeartRateByActivity, pendingRpe, feedbackActivity, planningActivityVersion,
     selectWorkout, selectExternal, save, saveRpe, confirmMatch, ensureActivitiesLoaded, refreshPendingRpe,
   };
 }

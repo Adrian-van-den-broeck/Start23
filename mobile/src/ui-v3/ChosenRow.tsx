@@ -1,6 +1,7 @@
 import { StyleSheet, View } from 'react-native';
 import type { SelectionWorkout } from '../ui-v2/utils/planningCreationViewModel';
 import { useLanguage } from '../i18n/LanguageProvider';
+import { formatDistance } from '../lib/distance';
 import { Icon } from '../ui-v2/primitives/Icon';
 import { Text } from '../ui-v2/primitives/Text';
 import { colors, layout } from '../ui-v2/tokens';
@@ -9,7 +10,7 @@ import { colors, layout } from '../ui-v2/tokens';
 // showed the full description, so the list repeats only what tells choices apart.
 export function ChosenRow({ occurrenceId, position, name, discipline, durationMinutes, distanceMeters, intensity }:
   Pick<SelectionWorkout, 'occurrenceId' | 'name' | 'discipline' | 'durationMinutes' | 'distanceMeters' | 'intensity'> & { position: number }) {
-  const { t } = useLanguage();
+  const { t, language } = useLanguage();
   return <View testID={`selection-occurrence-${occurrenceId}`} style={styles.row}>
     <View style={[styles.tile, { backgroundColor: colors.sport[discipline].soft }]}>
       <Icon name={discipline} color={colors.sport[discipline].text} />
@@ -19,7 +20,7 @@ export function ChosenRow({ occurrenceId, position, name, discipline, durationMi
       <Text variant="label" accessibilityRole="header">{name}</Text>
       <View style={styles.measures}>
         {durationMinutes !== null && <Text variant="supporting">{t('common.durationMinutes', { minutes: durationMinutes })}</Text>}
-        {distanceMeters !== null && <Text variant="supporting">{t('detail.meters', { value: distanceMeters })}</Text>}
+        {distanceMeters !== null && <Text variant="supporting">{formatDistance(distanceMeters, discipline, language)}</Text>}
         <Text variant="supporting" tone="textMuted">{t(`detail.intensity.${intensity}`)}</Text>
       </View>
     </View>

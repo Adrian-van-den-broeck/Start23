@@ -296,19 +296,19 @@ describe('CalibrationScreen Phase 15 flow', () => {
     await screen.findByText('Objectief + jouw gevoel');
 
     // RPE is a compact field; the scale opens in a sheet and closes on choice.
-    await fireEvent.press(screen.getByRole('button', { name: 'Hoe voelde de volledige sessie?: Kies je RPE' }));
+    await fireEvent.press(screen.getByRole('button', { name: 'Hoe voelde de volledige sessie?: Kies hoe zwaar het voelde' }));
     await fireEvent.press(
       within(screen.getByLabelText('Hoe voelde de volledige sessie?')).getByRole('radio', {
-        name: 'Zwaar, net niet in het rood. (RPE 6)',
+        name: 'Zwaar, net niet in het rood. (6/10)',
       }),
     );
     expect(screen.getByRole('button', {
-      name: 'Hoe voelde de volledige sessie?: Zwaar, net niet in het rood. (RPE 6)',
+      name: 'Hoe voelde de volledige sessie?: Zwaar, net niet in het rood. (6/10)',
     })).toBeTruthy();
-    await fireEvent.press(screen.getByRole('button', { name: 'Hoe voelde dit blok?: Kies je RPE' }));
+    await fireEvent.press(screen.getByRole('button', { name: 'Hoe voelde dit blok?: Kies hoe zwaar het voelde' }));
     await fireEvent.press(
       within(screen.getByLabelText('Hoe voelde dit blok?')).getByRole('radio', {
-        name: 'Focus nodig, praten in zinnen. (RPE 4)',
+        name: 'Focus nodig, praten in zinnen. (4/10)',
       }),
     );
     await fireEvent.changeText(
@@ -474,6 +474,43 @@ describe('Batch 11 calibration lifecycle separation', () => {
     expect(confirmCalibrationThreshold).not.toHaveBeenCalled();
     expect(approveZoneProposal).not.toHaveBeenCalled();
   });
+  // Regression: a new attempt after rejecting reused the first activity, so the second
+  // submit became a heart-rate correction of a processed workout and was refused.
+  test('a new attempt after rejecting the threshold records a new activity', async () => {
+    jest.mocked(rejectCalibrationThreshold).mockResolvedValue({ evaluation_id: evaluation.id, state: 'rejected',
+      zone_profile_id: null, zone_proposal_id: null, base_zone_profile_id: null,
+      decided_at: '2026-09-21T10:40:00Z', zone_proposal_state: null });
+    jest.mocked(createActivity)
+      .mockResolvedValueOnce({ id: 'activity-1' } as CompletedActivity)
+      .mockResolvedValueOnce({ id: 'activity-2' } as CompletedActivity);
+    const screen = await render(<CalibrationScreen {...props} />);
+    await screen.findByText('Objectief + jouw gevoel');
+    const fillAndSubmit = async (heartRate: string) => {
+      await fireEvent.press(screen.getByRole('button', { name: 'Hoe voelde de volledige sessie?: Kies hoe zwaar het voelde' }));
+      await fireEvent.press(within(screen.getByLabelText('Hoe voelde de volledige sessie?')).getByRole('radio', { name: 'Zwaar, net niet in het rood. (6/10)' }));
+      await fireEvent.press(screen.getByRole('button', { name: 'Hoe voelde dit blok?: Kies hoe zwaar het voelde' }));
+      await fireEvent.press(within(screen.getByLabelText('Hoe voelde dit blok?')).getByRole('radio', { name: 'Focus nodig, praten in zinnen. (4/10)' }));
+      await fireEvent.changeText(screen.getByLabelText('Gemiddelde hartslag'), heartRate);
+      await fireEvent.press(screen.getByRole('button', { name: 'Opslaan en resultaat berekenen' }));
+    };
+
+    await fillAndSubmit('148');
+    await fireEvent.press(await screen.findByRole('button', { name: 'Drempel afwijzen' }));
+    await screen.findByText(/Je hebt de drempel afgewezen/);
+    await fireEvent.press(screen.getByRole('button', { name: 'Nieuwe uitvoering' }));
+    expect(await screen.findByRole('button', { name: 'Hoe voelde de volledige sessie?: Kies hoe zwaar het voelde' })).toBeTruthy();
+    await fillAndSubmit('152');
+
+    await waitFor(() => expect(evaluateCalibration).toHaveBeenCalledTimes(2));
+    expect(createActivity).toHaveBeenCalledTimes(2);
+    const keys = jest.mocked(createActivity).mock.calls.map((call) => call[1]);
+    expect(keys[0]).not.toEqual(keys[1]);
+    expect(jest.mocked(submitActivityRpe).mock.calls).toEqual([
+      ['athlete-token', 'activity-1', 6, 148],
+      ['athlete-token', 'activity-2', 6, 152],
+    ]);
+    expect(evaluateCalibration).toHaveBeenLastCalledWith('athlete-token', 'activity-2', protocol.protocol_id);
+  });
   test('zone activation requires a separate explicit request with the original base profile', async () => {
     jest.mocked(getCalibrationStatus).mockResolvedValue({ setups: [setup], evaluations: [evaluation], threshold_decisions: [] });
     jest.mocked(confirmCalibrationThreshold).mockResolvedValue({ evaluation_id: evaluation.id, state: 'accepted',
@@ -488,6 +525,11 @@ describe('Batch 11 calibration lifecycle separation', () => {
     expect(approveZoneProposal).not.toHaveBeenCalled();
     await fireEvent.press(screen.getByRole('button', { name: 'Zones bevestigen' }));
     await waitFor(() => expect(approveZoneProposal).toHaveBeenCalledWith('athlete-token', 'zone-proposal-id', 'active-zone-id'));
+    // The evaluation still says the zones were pending when it was calculated;
+    // after activation the result must not ask for that confirmation again.
+    expect(await screen.findByText(/zoneprofiel is nu actief/)).toBeTruthy();
+    expect(screen.getByText('Zones: actief')).toBeTruthy();
+    expect(screen.queryByText(/wachten op jouw/)).toBeNull();
   });
   test('after zone activation the result offers a primary continue action that leaves the screen', async () => {
     jest.mocked(getCalibrationStatus).mockResolvedValue({ setups: [setup], evaluations: [evaluation], threshold_decisions: [] });
@@ -504,6 +546,48 @@ describe('Batch 11 calibration lifecycle separation', () => {
     await screen.findByText(/zoneprofiel is nu actief/);
     await fireEvent.press(screen.getByRole('button', { name: 'Ga verder' }));
     expect(props.onBack).toHaveBeenCalledTimes(1);
+  });
+  test('a rejected threshold says the zones did not change instead of awaiting confirmation', async () => {
+    jest.mocked(getCalibrationStatus).mockResolvedValue({ setups: [setup], evaluations: [evaluation], threshold_decisions: [] });
+    jest.mocked(rejectCalibrationThreshold).mockResolvedValue({ evaluation_id: evaluation.id, state: 'rejected',
+      zone_profile_id: null, zone_proposal_id: null, base_zone_profile_id: null,
+      decided_at: '2026-09-21T10:40:00Z', zone_proposal_state: null });
+    const screen = await render(<CalibrationScreen {...props} />);
+    await fireEvent.press(await screen.findByRole('button', { name: /Bekijk/ }));
+    expect(screen.getByText('Zones: wachten op jouw bevestiging')).toBeTruthy();
+    await fireEvent.press(screen.getByRole('button', { name: 'Drempel afwijzen' }));
+    await screen.findByText(/Je hebt de drempel afgewezen/);
+    expect(screen.getByText('Zones: niet gewijzigd')).toBeTruthy();
+    expect(screen.queryByText(/wachten op jouw/)).toBeNull();
+  });
+  test('the v2 run calibration is not called submaximal and its 20 minute maximal block is not a sprint', async () => {
+    const v2: CalibrationProtocol = {
+      ...protocol,
+      protocol_id: 'start23_week1_run_calibration_v2',
+      version: 2,
+      segments: [
+        protocol.segments[0]!,
+        protocol.segments[1]!,
+        {
+          order: 3, segment_id: 'max_20min', purpose: 'threshold_calibration_observation',
+          duration_seconds: 1200, distance_meters: null, target_rpe_min: 9, target_rpe_max: 10,
+          rpe_zone_number: 5, rpe_display_label: 'Zone 5 · RPE 9-10', rpe_training_type: 'Sprint',
+          rpe_description: 'Maximaal; korte all-out, maximaal hijgen.', optional: false,
+        },
+        { ...protocol.segments[2]!, order: 4 },
+      ],
+    };
+    jest.mocked(getCalibrationStatus).mockResolvedValue({ setups: [{ ...setup, protocol_id: v2.protocol_id }], evaluations: [], threshold_decisions: [] });
+    jest.mocked(listCalibrationProtocols).mockResolvedValue([v2]);
+    const screen = await render(<CalibrationScreen {...props} />);
+    expect(await screen.findByText('Loopkalibratie: zone 2 en maximaal blok')).toBeTruthy();
+    expect(screen.getByText('Kalibratie')).toBeTruthy();
+    expect(screen.queryByText('Submaximaal')).toBeNull();
+    expect(screen.getByText(/20 min · Zone 5 · RPE-doel 9–10/)).toBeTruthy();
+    expect(screen.queryByText(/Sprint/)).toBeNull();
+    expect(screen.queryByText(/korte all-out/)).toBeNull();
+    // The zone 2 block keeps its reviewed guidance.
+    expect(screen.getByText(/20 min · Zone 2 · Duur/)).toBeTruthy();
   });
 });
 
@@ -522,7 +606,7 @@ describe('Batch 11 current source-backed protocol forms', () => {
     await fireEvent.press(optional);
     expect(optional.props.accessibilityState.checked).toBe(true);
     expect(screen.getAllByLabelText('Gemiddelde hartslag')).toHaveLength(2);
-    expect(screen.getAllByRole('button', { name: 'Hoe voelde dit blok?: Kies je RPE' })).toHaveLength(2);
+    expect(screen.getAllByRole('button', { name: 'Hoe voelde dit blok?: Kies hoe zwaar het voelde' })).toHaveLength(2);
     expect(createActivity).not.toHaveBeenCalled();
     expect(evaluateCalibration).not.toHaveBeenCalled();
   });
@@ -569,17 +653,17 @@ describe('CalibrationScreen in English', () => {
     expect(screen.getByText('Guided by heart rate. Follow the blocks below and fill in your feedback right away.')).toBeTruthy();
     expect(screen.getByText('Objective + how it felt')).toBeTruthy();
     expect(screen.getByLabelText('Total duration: 00:40:00')).toBeTruthy();
-    await fireEvent.press(screen.getByRole('button', { name: 'How did the whole session feel?: Choose your RPE' }));
+    await fireEvent.press(screen.getByRole('button', { name: 'How did the whole session feel?: Choose how hard it felt' }));
     expect(within(screen.getByLabelText('How did the whole session feel?')).getByRole('radio', {
-      name: 'Hard, not quite in the red. (RPE 6)',
+      name: 'Hard, not quite in the red. (6/10)',
     })).toBeTruthy();
     await fireEvent.press(screen.getByRole('button', { name: 'Close' }));
-    expect(screen.getByRole('button', { name: 'How did this block feel?: Choose your RPE' })).toBeTruthy();
+    expect(screen.getByRole('button', { name: 'How did this block feel?: Choose how hard it felt' })).toBeTruthy();
     expect(screen.getByLabelText('Average heart rate')).toBeTruthy();
     expect(screen.queryByText('Objectief + jouw gevoel')).toBeNull();
 
     await fireEvent.press(screen.getByRole('button', { name: 'Save and calculate result' }));
-    expect(await screen.findByText('Session RPE must be a whole number from 1 to 10.')).toBeTruthy();
+    expect(await screen.findByText('Choose a value from 1 to 10 for "How hard did the whole session feel?".')).toBeTruthy();
     expect(createActivity).not.toHaveBeenCalled();
   });
 

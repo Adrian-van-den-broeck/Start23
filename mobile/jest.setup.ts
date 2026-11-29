@@ -10,6 +10,7 @@ jest.mock('expo-haptics', () => ({
 
 jest.mock('react-native-reanimated', () => {
   const ReactNative = jest.requireActual('react-native');
+  const React = jest.requireActual('react');
   const transition = {
     damping: () => transition,
     mass: () => transition,
@@ -21,6 +22,7 @@ jest.mock('react-native-reanimated', () => {
     default: {
       View: ReactNative.View,
       Text: ReactNative.Text,
+      ScrollView: ReactNative.ScrollView,
       createAnimatedComponent: (component: unknown) => component,
     },
     LinearTransition: transition,
@@ -32,9 +34,16 @@ jest.mock('react-native-reanimated', () => {
       output: string[],
     ) => output[0],
     useEvent: (callback: unknown) => callback,
+    // Jest lays nothing out. Every measured view sits at the window origin.
+    measure: () => ({ x: 0, y: 0, width: 360, height: 800, pageX: 0, pageY: 0 }),
+    scrollTo: jest.fn(),
+    useAnimatedRef: () => React.useState(() => ({ current: null }))[0],
+    useFrameCallback: () => React.useState(() => ({ setActive: jest.fn(), isActive: false, callbackId: -1 }))[0],
+    useScrollOffset: () => React.useState(() => ({ value: 0 }))[0],
     useAnimatedStyle: (factory: () => unknown) => factory(),
     useReducedMotion: () => true,
-    useSharedValue: (value: unknown) => ({ value }),
+    // Stable across renders, like the real shared value.
+    useSharedValue: (value: unknown) => React.useState(() => ({ value }))[0],
     withDelay: (_delay: number, value: unknown) => value,
     withSpring: (value: unknown) => value,
     withTiming: (value: unknown) => value,

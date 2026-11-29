@@ -14,11 +14,11 @@ describe('RpeSelect', () => {
     );
 
     expect(screen.queryByRole('radio')).toBeNull();
-    await fireEvent.press(screen.getByRole('button', { name: 'Hoe voelde dit blok?: Kies je RPE' }));
+    await fireEvent.press(screen.getByRole('button', { name: 'Hoe voelde dit blok?: Kies hoe zwaar het voelde' }));
 
     const scale = within(screen.getByLabelText('Hoe voelde dit blok?'));
     expect(scale.getAllByRole('radio')).toHaveLength(10);
-    await fireEvent.press(scale.getByRole('radio', { name: 'Vlotte, ritmische slag. (RPE 3)' }));
+    await fireEvent.press(scale.getByRole('radio', { name: 'Vlotte, ritmische slag. (3/10)' }));
 
     expect(onSelect).toHaveBeenCalledWith(3);
     expect(screen.queryByRole('radio')).toBeNull();
@@ -29,9 +29,9 @@ describe('RpeSelect', () => {
       <RpeSelect discipline="swim" label="Hoe voelde dit blok?" onSelect={jest.fn()} selectedValue={3} />,
     );
 
-    expect(screen.getByRole('button', { name: 'Hoe voelde dit blok?: Vlotte, ritmische slag. (RPE 3)' })).toBeTruthy();
+    expect(screen.getByRole('button', { name: 'Hoe voelde dit blok?: Vlotte, ritmische slag. (3/10)' })).toBeTruthy();
     await fireEvent.press(screen.getByRole('button', { name: /^Hoe voelde dit blok\?: / }));
-    expect(screen.getByRole('radio', { name: 'Vlotte, ritmische slag. (RPE 3)' }).props.accessibilityState)
+    expect(screen.getByRole('radio', { name: 'Vlotte, ritmische slag. (3/10)' }).props.accessibilityState)
       .toEqual({ checked: true });
   });
 });

@@ -19,7 +19,7 @@ export function RpeSelect({ discipline, label, selectedValue, onSelect, disabled
   const options: SelectOption<CanonicalRpe>[] = rpeChoices(discipline).map((choice) => ({
     value: choice.value,
     label: choice.description,
-    accessibilityLabel: `${choice.description} (RPE ${choice.value})`,
+    accessibilityLabel: `${choice.description} (${choice.value}/10)`,
     leading: (selected) => <RpeBadge value={choice.value} selected={selected} />,
   }));
   return <SelectField label={label} value={selectedValue as CanonicalRpe | null} options={options}

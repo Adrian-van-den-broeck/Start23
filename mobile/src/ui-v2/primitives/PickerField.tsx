@@ -1,34 +1,44 @@
 import type { RefObject } from 'react';
-import { Pressable, StyleSheet, View } from 'react-native';
+import { StyleSheet, View } from 'react-native';
+import { MotionPressable as Pressable } from '../../components/MotionPressable';
 
+import { studioPresentation } from '../../ui-v3/presentation';
 import { colors, layout, radius, space } from '../tokens';
 import { FormField } from './FormField';
 import { Icon, type IconName } from './Icon';
 import { IconTile } from './IconTile';
+import { useCompactField } from './Input';
 import { Text } from './Text';
 
 // The closed state of a sheet picker: one tappable row with the current value,
-// and a separate clear button when the value is optional.
-export function PickerField({ label, required = false, display, placeholder, spokenValue, openHint, onOpen,
+// and a separate clear button when the value is optional. It sits among text
+// inputs, so its value, icon and spacing follow Input rather than a style of its own.
+export function PickerField({ label, required = false, optionalLabel, display, placeholder, spokenValue, openHint, onOpen,
   clearLabel, onClear, icon, error, hint, focusRef }: {
-  label: string; required?: boolean; display: string | null; placeholder: string; spokenValue: string;
+  label: string; required?: boolean; optionalLabel?: string; display: string | null; placeholder: string; spokenValue: string;
   openHint: string; onOpen: () => void; clearLabel?: string; onClear?: () => void; icon?: IconName;
   error?: string; hint?: string; focusRef?: RefObject<View | null>;
 }) {
-  return <FormField label={required ? `${label} *` : label} hint={hint} error={error}>
-    {() => <View style={[styles.field, error ? styles.fieldError : null]}>
-      <Pressable ref={focusRef} accessibilityRole="button" accessibilityLabel={`${label}: ${spokenValue}`}
-        accessibilityHint={openHint} onPress={onOpen}
-        style={({ pressed }) => [styles.trigger, !icon && styles.triggerPlain, pressed && styles.pressed]}>
-        {icon ? <IconTile name={icon} size="field" /> : null}
-        {display ? <Text variant="numericCompact" accessible={false} numberOfLines={1} style={styles.value}>{display}</Text>
-          : <Text tone="textMuted" accessible={false} numberOfLines={1} style={styles.value}>{placeholder}</Text>}
-        {onClear ? null : <Icon name="chevronDown" size={20} color={colors.textMuted} />}
-      </Pressable>
-      {onClear ? <Pressable accessibilityRole="button" accessibilityLabel={clearLabel} onPress={onClear}
-        style={({ pressed }) => [styles.clear, pressed && styles.pressed]}>
-        <Icon name="close" size={20} color={colors.textMuted} />
-      </Pressable> : null}
+  const compact = useCompactField();
+  const inlineIcon = icon && !compact ? icon : undefined;
+  return <FormField label={required ? `${label} *` : label} optionalLabel={optionalLabel} hint={hint} error={error}>
+    {() => <View style={{ gap: space[8] }}>
+      {icon && compact && !studioPresentation ? <IconTile name={icon} size="field" /> : null}
+      <View style={[styles.field, error ? styles.fieldError : null]}>
+        <Pressable ref={focusRef} accessibilityRole="button" accessibilityLabel={`${optionalLabel ? `${label} ${optionalLabel}` : label}: ${spokenValue}`}
+          accessibilityHint={openHint} onPress={onOpen} pressedScale={1}
+          style={({ pressed }) => [styles.trigger, !inlineIcon && styles.triggerPlain, pressed && styles.pressed]}>
+          {inlineIcon ? <IconTile name={inlineIcon} size="field" /> : null}
+          <Text tone={display ? 'text' : 'textMuted'} accessible={false} numberOfLines={1} style={styles.value}>
+            {display ?? placeholder}
+          </Text>
+          {onClear ? null : <Icon name="chevronDown" size={20} color={colors.textMuted} />}
+        </Pressable>
+        {onClear ? <Pressable accessibilityRole="button" accessibilityLabel={clearLabel} onPress={onClear}
+          style={({ pressed }) => [styles.clear, pressed && styles.pressed]}>
+          <Icon name="close" size={20} color={colors.textMuted} />
+        </Pressable> : null}
+      </View>
     </View>}
   </FormField>;
 }

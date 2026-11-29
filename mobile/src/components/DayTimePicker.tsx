@@ -1,5 +1,6 @@
 import { useState } from 'react';
-import { Pressable, ScrollView, StyleSheet, View } from 'react-native';
+import { ScrollView, StyleSheet, View } from 'react-native';
+import { MotionPressable as Pressable } from './MotionPressable';
 
 import { useLanguage } from '../i18n/LanguageProvider';
 import { resolveDeviceTimezone } from '../lib/onboardingForms';

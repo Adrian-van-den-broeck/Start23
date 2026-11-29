@@ -12,6 +12,8 @@ export function proposalReviewViewModel(plan: WeeklyPlan) {
     planId: plan.id, revision: plan.revision, revisionId: plan.revision_id,
     proposalId: plan.proposal?.id ?? null, baseRevision: plan.proposal?.base_plan_revision ?? null,
     weekStart: plan.week_start, activeRevision: plan.active_revision,
+    totalMinutes: plan.workouts.length && plan.workouts.every(workout => workout.duration_minutes !== null)
+      ? Number(plan.total_duration_minutes) : null,
     pending: plan.revision_state === 'pending_approval' && plan.proposal?.state === 'pending',
     state: plan.revision_state, explanation: plan.proposal?.public_explanation ?? '',
     warnings: plan.warnings.map(publicWarning),

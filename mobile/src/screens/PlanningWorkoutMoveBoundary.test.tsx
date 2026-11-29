@@ -10,6 +10,8 @@ import { usePlanningFlow, usePlanningCalendar } from '../features/planning/Plann
 import { PlanningFlowProvider } from '../features/planning/PlanningFlowProvider';
 import { PlanningPresentationProvider } from '../navigation/PlanningPresentationProvider';
 import { PlanningBoundary } from './PlanningScreen';
+import { State, type PanGesture } from 'react-native-gesture-handler';
+import { fireGestureHandler, getByGestureTestId } from 'react-native-gesture-handler/jest-utils';
 
 jest.mock('expo-secure-store', () => ({ getItemAsync: jest.fn(), setItemAsync: jest.fn(), deleteItemAsync: jest.fn() }));
 jest.mock('../api/client', () => ({
@@ -178,4 +180,62 @@ test('nonactive, cancelled, completed, historical and stale Calendar rows have n
   jest.mocked(api.getCalendar).mockResolvedValue({ from_date: activePlan.week_start, to_date: '2026-10-12', workouts: rows, rest_days: [] });
   const other = await render(presentation()); await other.findByTestId('calendar-workout-historical');
   expect(other.queryAllByRole('button', { name: /^Move / })).toHaveLength(0);
+});
+
+// Jest lays nothing out, so each day row of the plan week gets a 100 point band.
+async function layOutWeek(view: Awaited<ReturnType<typeof enterCalendar>>) {
+  for (let index = 0; index < 7; index += 1) {
+    const date = `2026-10-${String(5 + index).padStart(2, '0')}`;
+    await fireEvent(view.getByTestId(`calendar-day-${date}`), 'layout', { nativeEvent: { layout: { x: 0, y: index * 100, width: 360, height: 100 } } });
+  }
+}
+async function dragTo(absoluteY: number) {
+  await act(async () => {
+    fireGestureHandler<PanGesture>(getByGestureTestId(`week-drag-${workout.id}`), [
+      { state: State.BEGAN, absoluteY: 250 }, { state: State.ACTIVE, absoluteY: 250 },
+      { state: State.ACTIVE, absoluteY }, { state: State.END, absoluteY },
+    ]);
+  });
+}
+
+test('dragging a session onto another day of the plan week moves it through the same server check', async () => {
+  const view = await enterCalendar(); await layOutWeek(view);
+  expect(view.getByText('Hold a workout and drag it to another day.')).toBeTruthy();
+  jest.mocked(api.validatePlanLayout).mockResolvedValue({ valid_for_generated_schedule: true, warnings: [] });
+  const patch = deferred<typeof activePlan>(); jest.mocked(api.movePlannedWorkout).mockReturnValue(patch.promise);
+  await dragTo(550);
+  expect(api.validatePlanLayout).toHaveBeenCalledTimes(1);
+  expect(api.movePlannedWorkout).toHaveBeenCalledWith('token-a', workout.id, 2, '2026-10-10');
+  // While the move is saved the session already shows on its new day.
+  expect(within(view.getByTestId('calendar-day-2026-10-10')).getByTestId(`calendar-workout-${workout.id}`)).toBeTruthy();
+  expect(view.queryByRole('header', { name: 'Move workout' })).toBeNull();
+  const updated = { ...activePlan, revision: 6, active_revision: 6, workouts: [{ ...workout, scheduled_date: '2026-10-10' }] };
+  await act(() => patch.resolve(updated));
+  expect(flow.plan).toBe(updated);
+  expect(within(view.getByTestId('calendar-day-2026-10-10')).getByTestId(`calendar-workout-${workout.id}`)).toBeTruthy();
+  expect(within(view.getByTestId('calendar-day-2026-10-07')).queryByTestId(`calendar-workout-${workout.id}`)).toBeNull();
+});
+
+test('a dragged move with warnings opens the review for that session, and cancelling sends it home', async () => {
+  const view = await enterCalendar(); await layOutWeek(view);
+  jest.mocked(api.validatePlanLayout).mockResolvedValue({ valid_for_generated_schedule: false, warnings: [warning] });
+  await dragTo(550);
+  await view.findByRole('header', { name: 'Review this move' });
+  expect(view.getByText('New date: Saturday, 10 October 2026')).toBeTruthy();
+  expect(api.movePlannedWorkout).not.toHaveBeenCalled();
+  await fireEvent.press(view.getAllByRole('button', { name: 'Cancel' })[1]);
+  expect(flow.pendingMove).toBeNull(); expect(flow.plan).toBe(activePlan);
+  expect(within(view.getByTestId('calendar-day-2026-10-07')).getByTestId(`calendar-workout-${workout.id}`)).toBeTruthy();
+  expect(api.movePlannedWorkout).not.toHaveBeenCalled();
+});
+
+test('releasing a session on its own day or outside the week does not ask the server anything', async () => {
+  const view = await enterCalendar(); await layOutWeek(view);
+  await dragTo(260);
+  await dragTo(900);
+  expect(api.validatePlanLayout).not.toHaveBeenCalled();
+  expect(within(view.getByTestId('calendar-day-2026-10-07')).getByTestId(`calendar-workout-${workout.id}`)).toBeTruthy();
+  // Letting go of a held session does not also open it.
+  await fireEvent.press(view.getByRole('button', { name: /^View workout/ }));
+  expect(view.queryByRole('header', { name: 'Workout' })).toBeNull();
 });

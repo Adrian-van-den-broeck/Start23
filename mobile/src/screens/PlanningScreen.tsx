@@ -77,6 +77,7 @@ import { addDays, isoDate } from '../features/planning/planningDates';
 import { PlanningFlowProvider, usePlanningFlow, usePlanningCalendar } from '../features/planning/PlanningFlowProvider';
 
 import { PlanningPresentationProvider, usePlanningPresentation } from '../navigation/PlanningPresentationProvider';
+import { formatDistance } from '../lib/distance';
 
 type PlanningScreenProps = {
   accessToken: string;
@@ -173,7 +174,7 @@ function WorkoutCard({ workout }: { workout: PlannedWorkout }) {
           ? t('common.durationMinutes', {
               minutes: Number(workout.duration_minutes),
             })
-          : t('planning.distanceBased', { distance: String(workout.distance_meters?.toLocaleString(locale)) })}
+          : t('planning.distanceBased', { distance: formatDistance(workout.distance_meters ?? 0, workout.discipline) })}
       </Text>
     </View>
   );
@@ -246,7 +247,7 @@ function PendingWorkoutEditor({
   slotIndex: number;
   workout: PlannedWorkout;
 }) {
-  const { locale, t } = useLanguage();
+  const { t } = useLanguage();
   const { pendingWorkouts } = usePlanningFlow();
   const { load, apply, release } = pendingWorkouts;
   const { options, loading } = pendingWorkouts.editors[workout.id] ?? { options: null, loading: false };
@@ -329,7 +330,7 @@ function PendingWorkoutEditor({
               <Text style={styles.cardMeta}>
                 {item.duration_minutes !== null
                   ? t('common.durationMinutes', { minutes: Number(item.duration_minutes) })
-                  : t('planning.distanceBased', { distance: String(item.distance_meters?.toLocaleString(locale)) })}{' · '}
+                  : t('planning.distanceBased', { distance: formatDistance(item.distance_meters ?? 0, item.discipline) })}{' · '}
                 {index + 1}/{candidates.length}
               </Text>
             </View>
@@ -480,7 +481,7 @@ function SwipeDraftPanel({
                 <Text style={styles.cardMeta}>
                   {candidate.duration_minutes !== null
                     ? t('common.durationMinutes', { minutes: Number(candidate.duration_minutes) })
-                    : t('planning.distanceShort', { distance: String(candidate.distance_meters?.toLocaleString(locale)) })}
+                    : t('planning.distanceShort', { distance: formatDistance(candidate.distance_meters ?? 0, candidate.discipline) })}
                 </Text>
               </View>
               <WorkoutSignals workout={candidate} />
@@ -657,6 +658,19 @@ export function PlanningBoundary(props: Omit<PlanningScreenProps, 'accessToken' 
   useEffect(() => {
     if (active && calendarOpen) ensureCalendarRange(fromDate, toDate);
   }, [active, calendarOpen, fromDate, toDate, ensureCalendarRange]);
+  // A dragged session goes through the same server check as the move screen. A
+  // move without warnings is applied directly; warnings or a failure open the move
+  // screen for this session so the athlete reviews them there.
+  const draggedMove = useRef<string | null>(null);
+  useEffect(() => {
+    const id = draggedMove.current;
+    if (!id || flow.busy) return;
+    draggedMove.current = null;
+    if (flow.pendingMove?.workout.id === id || (!flow.pendingMove && flow.error)) setMoveWorkoutId(id);
+  }, [flow.busy, flow.pendingMove, flow.error, setMoveWorkoutId]);
+  const dragWeekStart = flow.plan?.revision_state === 'active' ? flow.plan.week_start : null;
+  const dragDates = useMemo(() => dragWeekStart
+    ? Array.from({ length: 7 }, (_, index) => isoDate(addDays(dragWeekStart, index))) : [], [dragWeekStart]);
   const calendarScrollKey = `${calendarVersion}:${calendarNavigation.mode}:${fromDate}:${toDate}`;
   const calendarScrollProps: ScrollViewProps = {
     contentOffset: { x: 0, y: calendarPositions.current[calendarScrollKey] ?? 0 }, scrollEventThrottle: 16,
@@ -741,6 +755,14 @@ export function PlanningBoundary(props: Omit<PlanningScreenProps, 'accessToken' 
         const shown = calendar.calendarWorkouts.find(item => item.id === id);
         return workout && shown?.scheduled_date === workout.scheduled_date ? () => { if (!locked) { flow.setError(null); setMoveWorkoutId(id); } } : undefined;
       }}
+      drag={dragDates.length ? { dates: dragDates, locked, onDrop: (id, date) => {
+        const workout = flow.plan?.revision_state === 'active' ? flow.plan.workouts.find(item => item.id === id && item.status === 'scheduled') : undefined;
+        const shown = calendar.calendarWorkouts.find(item => item.id === id);
+        if (locked || !workout || shown?.scheduled_date !== workout.scheduled_date || workout.scheduled_date === date) return;
+        flow.setError(null);
+        draggedMove.current = id;
+        flow.requestWorkoutMove(workout, date);
+      } } : undefined}
       controls={controls} scrollProps={calendarScrollProps} />
       : rootVersion === 'v2' && (!task || (task === 'creation' && !flow.swipeDraft && flow.view === 'plan') || (task === 'review' && ['active', 'rejected'].includes(flow.plan?.revision_state ?? ''))) ? <WeekScreen model={model} error={flow.error} busy={locked}
         onAction={action} onOpenWorkout={(id) => {

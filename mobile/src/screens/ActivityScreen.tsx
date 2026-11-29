@@ -25,6 +25,7 @@ import { hasPartialObservedZoneTime } from '../lib/onboardingForms';
 import { rpeDescription } from '../lib/rpe';
 import { observedRunPace } from '../lib/runPace';
 import { colors, radius, spacing } from '../theme/tokens';
+import { distanceUnit, formatDistance } from '../lib/distance';
 
 type ActivityScreenProps = {
   onBack: () => void;
@@ -132,7 +133,7 @@ export function ActivityScreen({
             <Text style={styles.cardTitle}>
               {localizedDisciplineLabels[activity.discipline]} ·{' '}
               {activity.duration_minutes === null
-                ? `${activity.distance_meters} m`
+                ? formatDistance(activity.distance_meters ?? 0, activity.discipline, language)
                 : `${Number(activity.duration_minutes)} min`}
             </Text>
             <Text style={styles.body}>{t('rpe.prompt')}</Text>
@@ -260,8 +261,8 @@ export function ActivityScreen({
             value={duration}
           />
           <FormField
-            inputMode="numeric"
-            label={t('activity.distance')}
+            inputMode={distanceUnit(discipline) === 'meters' ? 'numeric' : 'decimal'}
+            label={t(distanceUnit(discipline) === 'meters' ? 'activity.distance' : 'activity.distanceKilometers')}
             onChangeText={setDistance}
             value={distance}
           />
@@ -306,7 +307,7 @@ export function ActivityScreen({
               </View>
               <Text style={styles.meta}>
                 {activity.duration_minutes === null
-                  ? `${activity.distance_meters} m`
+                  ? formatDistance(activity.distance_meters ?? 0, activity.discipline, language)
                   : `${Number(activity.duration_minutes)} min`}
                 {activity.rpe === null
                   ? ''

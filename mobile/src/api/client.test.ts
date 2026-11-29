@@ -70,6 +70,39 @@ function response(status: number, body: unknown): Response {
 }
 
 describe('mobile API transport contracts', () => {
+  test('initial readiness recovers after a longer temporary outage', async () => {
+    jest.useFakeTimers();
+    try {
+      const { client, fetchMock } = loadClient();
+      const onboarding = { current_step: 'profile' };
+      fetchMock.mockRejectedValueOnce(new Error('network'))
+        .mockResolvedValueOnce(response(502, {}))
+        .mockResolvedValueOnce(response(503, null))
+        .mockResolvedValueOnce(response(200, onboarding));
+      const result = client.getOnboarding('athlete-token', { initialReadiness: true });
+      await jest.advanceTimersByTimeAsync(4600);
+      await expect(result).resolves.toEqual(onboarding);
+      expect(fetchMock).toHaveBeenCalledTimes(4);
+    } finally { jest.useRealTimers(); }
+  });
+
+  test('readiness does not retry an unauthorized token and retains the support reference', async () => {
+    const { client, fetchMock } = loadClient();
+    const requestId = '577978ef-fa45-4400-ad30-9235a7274d45';
+    fetchMock.mockResolvedValueOnce(response(401, { error: { code: 'authentication_required', request_id: requestId } }));
+    await expect(client.getOnboarding('athlete-token', { initialReadiness: true })).rejects.toMatchObject({ status: 401, requestId });
+    expect(fetchMock).toHaveBeenCalledTimes(1);
+  });
+
+  test('invalid Pioneer code gives a specific error and does not retry redemption', async () => {
+    const { client, fetchMock } = loadClient();
+    fetchMock.mockResolvedValueOnce(response(403, { error: { code: 'pioneer_code_invalid' } }));
+    await expect(client.redeemPioneerAccess('athlete-token', 'attempt-key', 'invalid-code')).rejects.toMatchObject({
+      status: 403, code: 'pioneer_code_invalid', message: 'Deze Pioneer-code is ongeldig. Controleer de code en probeer opnieuw.',
+    });
+    expect(fetchMock).toHaveBeenCalledTimes(1);
+  });
+
   test('maps impossible planner failures to actionable Dutch copy without private load', async () => {
     const { client, fetchMock } = loadClient();
     const publicMessage =
@@ -118,7 +151,7 @@ describe('mobile API transport contracts', () => {
       }),
     ).rejects.toMatchObject({
       code: 'catalog_capacity_unsatisfied',
-      message: expect.stringContaining('beoordeeld trainingsvoorstel'),
+      message: expect.stringContaining('Controleer of je trainingsgeschiedenis en beschikbare dagen kloppen.'),
     });
   });
 

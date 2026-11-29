@@ -18,7 +18,8 @@ test.each(['run', 'bike', 'swim'] as const)('%s summary retains every supplied m
   const view = await render(<LanguageProvider><WorkoutSummary summary={workoutSummaryViewModel(input)} variant="focus" /></LanguageProvider>);
   expect(view.getByRole('header', { name: input.name })).toBeTruthy();
   expect(view.getByText('30.5 min')).toBeTruthy();
-  expect(view.getByText('1200 m')).toBeTruthy();
+  // Swim distance stays in metres; bike and run distance is shown in kilometres.
+  expect(view.getByText(discipline === 'swim' ? '1200 m' : '1.2 km')).toBeTruthy();
   expect(view.getByText('Hard')).toBeTruthy();
   expect(view.getByText('Cancelled')).toBeTruthy();
   expect(JSON.stringify(input)).toBe(before);
@@ -42,7 +43,7 @@ test('sequence keeps nonascending supplied order, every target branch and exact 
   ];
   const before = JSON.stringify(segments);
   const model = workoutDetailViewModel({ ...sourceWorkout, segments });
-  const view = await render(<LanguageProvider><SessionSequence segments={model.segments} /></LanguageProvider>);
+  const view = await render(<LanguageProvider><SessionSequence discipline={model.summary.discipline} segments={model.segments} /></LanguageProvider>);
   expect(view.getAllByTestId(/segment-heading-/).map(node => node.props.children.join('')))
     .toEqual(['1. Source segment', '4. Source segment', '2. Source segment', '3. Source segment']);
   expect(view.getAllByText(sourceSegment.instructions)).toHaveLength(4);

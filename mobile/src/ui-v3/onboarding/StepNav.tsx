@@ -1,5 +1,6 @@
 import { useState } from 'react';
-import { Pressable, StyleSheet, View } from 'react-native';
+import { StyleSheet, View } from 'react-native';
+import { MotionPressable as Pressable } from '../../components/MotionPressable';
 import { Icon } from '../../ui-v2/primitives/Icon';
 import { Text } from '../../ui-v2/primitives/Text';
 import { colors, layout, radius, space } from '../../ui-v2/tokens';

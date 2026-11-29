@@ -17,22 +17,28 @@ import {
   confirmWeeklyCheckInContext,
   createCheckInPlanProposal,
   extractWeeklyCheckInContextCandidate,
+  getWeeklyPlan,
   saveWeeklyCheckInContext,
   startWeeklyCheckIn,
 } from '../api/client';
+import { useOptionalPlanningFlow } from '../features/planning/PlanningFlowProvider';
+import { rememberPlanId } from '../features/planning/planningResume';
 import type {
   AthletePlanChoice,
   CheckInContextCandidateResponse,
+  CheckInRestriction,
   Discipline,
   ExternalActivity,
   FatigueLevel,
   RestrictionStatus,
   WeeklyCheckIn,
+  WeeklyCheckInContext,
   WeeklyPlan,
 } from '../api/types';
 import { type TranslationKey, useLanguage } from '../i18n/LanguageProvider';
 import { Input as FormField } from '../ui-v2/primitives/Input';
 import { BrandedFormHeader } from '../ui-v2/components/FormComposition';
+import { WorkoutFacts } from '../ui-v2/components/WorkoutFacts';
 import { Button } from '../ui-v2/primitives/Button';
 import { ChoiceRow } from '../ui-v2/primitives/ChoiceRow';
 import { Notice } from '../ui-v2/primitives/Notice';
@@ -52,6 +58,19 @@ type RestrictionChoice = 'none' | 'low' | 'blocked' | 'professional';
 type RestrictionForm = {
   choice: RestrictionChoice;
   advice: string;
+  // The saved decision this answer was restored from. It is sent back unchanged,
+  // with its original source and advice date, until the athlete edits the answer.
+  saved?: CheckInRestriction;
+};
+
+type Answers = {
+  blockedDays: Set<number>;
+  fatigue: FatigueLevel;
+  reasons: Set<string>;
+  recurringConfirmed: boolean;
+  externalActivities: ExternalActivity[];
+  restrictions: Record<Discipline, RestrictionForm>;
+  alarmAcknowledged: boolean;
 };
 
 const disciplines: Discipline[] = ['swim', 'bike', 'run'];
@@ -145,18 +164,67 @@ function dayOffsetsForCandidate(
   );
 }
 
+// Statuses the form cannot choose directly still mean no training in that sport,
+// so they show as blocked. Clearing one takes an explicit choice by the athlete.
+const savedChoices: Record<RestrictionStatus, RestrictionChoice> = {
+  none: 'none',
+  self_reported_limited: 'low',
+  self_reported_blocked: 'blocked',
+  professional_restricted: 'professional',
+  clearance_required: 'blocked',
+  expired: 'blocked',
+};
+
+function savedRestrictionForm(saved: CheckInRestriction | undefined): RestrictionForm {
+  if (!saved) return { choice: 'none', advice: '' };
+  return { choice: savedChoices[saved.status], advice: saved.professional_advice ?? '', saved };
+}
+
+function sameRestrictionAnswer(a: RestrictionForm, b: RestrictionForm): boolean {
+  return a.choice === b.choice && (a.choice !== 'professional' || a.advice.trim() === b.advice.trim());
+}
+
+function savedAnswers(weekStart: string, context: WeeklyCheckInContext): Answers {
+  const restriction = (discipline: Discipline) =>
+    savedRestrictionForm(context.restrictions.find((item) => item.discipline === discipline));
+  return {
+    blockedDays: dayOffsetsForCandidate(weekStart, context.blocked_dates),
+    fatigue: context.fatigue_level,
+    reasons: new Set(context.missed_workout_reasons),
+    recurringConfirmed: context.recurring_activities_confirmed,
+    externalActivities: context.external_activities,
+    restrictions: { swim: restriction('swim'), bike: restriction('bike'), run: restriction('run') },
+    alarmAcknowledged: context.alarm_symptoms_acknowledged,
+  };
+}
+
+// Comparable form of what the athlete sees, used to tell whether the screen
+// still shows the saved answers that a confirmation would apply to.
+function answersKey(answers: Answers): string {
+  return JSON.stringify([
+    [...answers.blockedDays].sort((a, b) => a - b),
+    answers.fatigue,
+    [...answers.reasons].sort(),
+    answers.recurringConfirmed,
+    answers.externalActivities.map((item) => [
+      item.name, item.discipline, item.scheduled_at, item.duration_minutes, item.strenuous, item.recurring,
+    ]),
+    disciplines.map((discipline) => {
+      const { choice, advice } = answers.restrictions[discipline];
+      return [choice, choice === 'professional' ? advice.trim() : ''];
+    }),
+    answers.alarmAcknowledged,
+  ]);
+}
+
 function restrictionPayload(
   discipline: Discipline,
   form: RestrictionForm,
   t: ReturnType<typeof useLanguage>['t'],
-): {
-  discipline: Discipline;
-  status: RestrictionStatus;
-  source: 'athlete' | 'physiotherapist';
-  athlete_plan_choice: AthletePlanChoice;
-  professional_advice?: string;
-  professional_advice_at?: string;
-} {
+): CheckInRestriction {
+  if (form.saved && sameRestrictionAnswer(form, savedRestrictionForm(form.saved))) {
+    return form.saved;
+  }
   if (form.choice === 'professional') {
     if (!form.advice.trim()) {
       throw new Error(
@@ -205,6 +273,7 @@ function ActionButton({
 
 export function CheckInScreen({ accessToken, onBack, onSignOut }: Props) {
   const { t, locale } = useLanguage();
+  const planning = useOptionalPlanningFlow();
   const [weekStart, setWeekStart] = useState(nextMonday);
   const [checkIn, setCheckIn] = useState<WeeklyCheckIn | null>(null);
   const [blockedDays, setBlockedDays] = useState<Set<number>>(() => new Set());
@@ -267,29 +336,64 @@ export function CheckInScreen({ accessToken, onBack, onSignOut }: Props) {
     }
   };
 
+  const answers: Answers = {
+    blockedDays,
+    fatigue,
+    reasons,
+    recurringConfirmed,
+    externalActivities,
+    restrictions,
+    alarmAcknowledged,
+  };
+  // Confirmation applies to the saved answers, so it waits until the screen shows exactly those.
+  const unsavedChanges = checkIn?.context
+    ? answersKey(answers) !== answersKey(savedAnswers(checkIn.week_start, checkIn.context))
+    : false;
+
+  // Every saved answer is shown again, including restrictions and the alarm
+  // acknowledgement, so a later save never sends defaults the athlete did not choose.
+  const showSaved = (result: WeeklyCheckIn) => {
+    setCheckIn(result);
+    if (!result.context) return;
+    const saved = savedAnswers(result.week_start, result.context);
+    setBlockedDays(saved.blockedDays);
+    setFatigue(saved.fatigue);
+    setReasons(saved.reasons);
+    setRecurringConfirmed(saved.recurringConfirmed);
+    setExternalActivities(saved.externalActivities);
+    setRestrictions(saved.restrictions);
+    setAlarmAcknowledged(saved.alarmAcknowledged);
+  };
+
+  // The server returns the proposal a completed check-in already owns, so this
+  // also recovers it after a lost response or when the check-in is reopened.
+  const loadProposal = async (checkInId: string) => {
+    setProposalPlan((await createCheckInPlanProposal(accessToken, checkInId)).plan);
+  };
+
   const begin = () =>
     run(async () => {
       const result = await startWeeklyCheckIn(accessToken, weekStart);
-      setCheckIn(result);
+      showSaved(result);
       setExternalScheduledAt(weekEvening(result.week_start, result.timezone));
-      if (result.context) {
-        setBlockedDays(
-          new Set(
-            result.context.blocked_dates.map((value) =>
-              Math.round(
-                (new Date(`${value}T12:00:00`).getTime() -
-                  new Date(`${result.week_start}T12:00:00`).getTime()) /
-                  86_400_000,
-              ),
-            ),
-          ),
-        );
-        setFatigue(result.context.fatigue_level);
-        setReasons(new Set(result.context.missed_workout_reasons));
-        setRecurringConfirmed(result.context.recurring_activities_confirmed);
-        setExternalActivities(result.context.external_activities);
+      if (result.status === 'completed' && result.plan_proposal_id) {
+        await loadProposal(result.id);
       }
     });
+
+  const reloadProposal = () => {
+    if (!checkIn) return;
+    void run(() => loadProposal(checkIn.id));
+  };
+
+  // Week and Calendar switch to the approved plan, which is also the one
+  // restored after an app restart.
+  const showApprovedPlan = async (planId: string) => {
+    const approved = await getWeeklyPlan(accessToken, planId);
+    if (planning) await planning.showApprovedPlan(approved);
+    else await rememberPlanId(approved.id);
+    onBack();
+  };
 
   const addExternalActivity = () => {
     const duration = Number(externalDuration);
@@ -330,7 +434,7 @@ export function CheckInScreen({ accessToken, onBack, onSignOut }: Props) {
   };
 
   const useContextCandidate = () => {
-    if (!checkIn || !contextCandidate) return;
+    if (!checkIn || contextCandidate?.source !== 'llm') return;
     const candidate = contextCandidate.candidate;
     setBlockedDays(
       dayOffsetsForCandidate(checkIn.week_start, candidate.blocked_dates),
@@ -360,12 +464,12 @@ export function CheckInScreen({ accessToken, onBack, onSignOut }: Props) {
         ),
         alarm_symptoms_acknowledged: alarmAcknowledged,
       });
-      setCheckIn(result);
+      showSaved(result);
     });
   };
 
   const confirm = () => {
-    if (!checkIn?.context) return;
+    if (!checkIn?.context || unsavedChanges) return;
     void run(async () => {
       setCheckIn(
         await confirmWeeklyCheckInContext(
@@ -396,16 +500,22 @@ export function CheckInScreen({ accessToken, onBack, onSignOut }: Props) {
   };
 
   const approve = () => {
-    if (!proposalPlan?.proposal) return;
+    if (proposalPlan?.proposal?.state !== 'pending') return;
     void run(async () => {
       await approvePlanProposal(
         accessToken,
         proposalPlan.proposal!.id,
         proposalPlan.proposal!.base_plan_revision ?? 0,
       );
-      onBack();
+      await showApprovedPlan(proposalPlan.id);
     });
   };
+
+  const openApprovedWeek = () => {
+    if (!proposalPlan) return;
+    void run(() => showApprovedPlan(proposalPlan.id));
+  };
+  const proposalState = proposalPlan?.proposal?.state;
 
   const toggleBlockedDay = (offset: number) =>
     setBlockedDays((current) => {
@@ -461,7 +571,9 @@ export function CheckInScreen({ accessToken, onBack, onSignOut }: Props) {
                 onPress={extractContext}
                 secondary
               />
-              {contextCandidate ? (
+              {contextCandidate?.source === 'deterministic_fallback' ? (
+                <Notice tone="warning">{t('checkin.context.manualFallback')}</Notice>
+              ) : contextCandidate ? (
                 <View style={styles.candidatePanel}>
                   <Text variant="label" accessibilityRole="header">{t('checkin.candidate.title')}</Text>
                   <Text variant="supporting">
@@ -637,12 +749,13 @@ export function CheckInScreen({ accessToken, onBack, onSignOut }: Props) {
 
             <Panel>
               {/* One primary action: saving first, confirming once a saved context exists. */}
-              <ActionButton disabled={busy || !recurringConfirmed} label={t('checkin.save')} onPress={save} secondary={Boolean(checkIn.context)} />
+              <ActionButton disabled={busy || !recurringConfirmed} label={t('checkin.save')} onPress={save} secondary={Boolean(checkIn.context) && !unsavedChanges} />
               {!recurringConfirmed ? <Text variant="supporting" tone="textMuted">{t('checkin.saveNeedsRecurring')}</Text> : null}
               {checkIn.context ? (
                 <>
                   <Text variant="supporting" tone="textMuted">{t('checkin.source', { expiry: expiryLabel ?? '' })}</Text>
-                  <ActionButton disabled={busy} label={t('checkin.confirm')} onPress={confirm} />
+                  {unsavedChanges ? <Text variant="supporting" tone="textMuted">{t('checkin.confirmNeedsSave')}</Text> : null}
+                  <ActionButton disabled={busy || unsavedChanges} label={t('checkin.confirm')} onPress={confirm} />
                 </>
               ) : null}
             </Panel>
@@ -660,15 +773,45 @@ export function CheckInScreen({ accessToken, onBack, onSignOut }: Props) {
           <Panel divided={false}>
             <Heading
               description={t('checkin.proposal.summary', { workouts: proposalPlan.workouts.length, restDays: proposalPlan.rest_days.length })}
-              kicker={t('checkin.proposal.chip')}
+              kicker={proposalState === 'pending' ? t('checkin.proposal.chip') : undefined}
               kickerTone="warning"
               title={t('checkin.proposal.title', { date: formatDate(proposalPlan.week_start, locale) })}
             />
+            {proposalPlan.workouts.length > 0 && proposalPlan.workouts.every(workout => workout.duration_minutes !== null) ? (
+              <Text variant="supporting">{t('review.totalTime', { minutes: Number(proposalPlan.total_duration_minutes).toLocaleString(locale) })}</Text>
+            ) : null}
             {proposalPlan.warnings.map((warning) => (
               <Notice key={warning.id ?? warning.code} tone="warning">{warning.message}</Notice>
             ))}
-            <ActionButton disabled={busy} label={t('checkin.proposal.approve')} onPress={approve} />
-            <ActionButton label={t('checkin.proposal.later')} onPress={onBack} secondary />
+            {proposalPlan.workouts.map((workout) => (
+              <View key={workout.id} style={styles.subsection}>
+                <Text variant="label">{workout.name} · {formatDate(workout.scheduled_date, locale, { weekday: 'long', day: 'numeric', month: 'long' })}</Text>
+                <WorkoutFacts discipline={workout.discipline} measures={{ durationMinutes: workout.duration_minutes, distanceMeters: workout.distance_meters }} intensity={workout.intensity_bucket} />
+              </View>
+            ))}
+            {proposalState === 'pending' ? (
+              <>
+                <ActionButton disabled={busy} label={t('checkin.proposal.approve')} onPress={approve} />
+                <ActionButton label={t('checkin.proposal.later')} onPress={onBack} secondary />
+              </>
+            ) : proposalState === 'applied' || proposalState === 'approved' ? (
+              <>
+                <Notice tone="success">{t('checkin.proposal.approved')}</Notice>
+                <ActionButton disabled={busy} label={t('checkin.proposal.openWeek')} onPress={openApprovedWeek} />
+              </>
+            ) : (
+              <>
+                <Notice tone="warning">{t('checkin.proposal.closed')}</Notice>
+                <ActionButton label={t('checkin.proposal.back')} onPress={onBack} secondary />
+              </>
+            )}
+          </Panel>
+        ) : null}
+
+        {checkIn && isCompleted && !proposalPlan && !busy ? (
+          <Panel divided={false}>
+            <Heading title={t('checkin.proposal.unavailable')} />
+            <ActionButton label={t('checkin.proposal.reload')} onPress={reloadProposal} />
           </Panel>
         ) : null}
       </FormScrollView>

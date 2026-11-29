@@ -4,15 +4,14 @@ import type { Discipline, GoalPlanningOption, PrimaryRaceGoal, RaceType } from '
 import { DatePicker } from '../../components/DatePicker';
 import { DurationPicker } from '../../components/DurationPicker';
 import { parseRunPace } from '../../lib/runPace';
-import { parsePositiveInteger, raceDisciplines } from '../../lib/onboardingForms';
+import { raceDisciplines } from '../../lib/onboardingForms';
+import { distanceInputValue, distanceUnit, parseDistanceInput } from '../../lib/distance';
 import { FormComposition, FormSection } from '../components/FormComposition';
 import { Button } from '../primitives/Button';
-import { ChoiceRow } from '../primitives/ChoiceRow';
 import { Input, type InputProps } from '../primitives/Input';
 import { Notice } from '../primitives/Notice';
 import { SelectField, type SelectOption } from '../primitives/SelectField';
-import { Text } from '../primitives/Text';
-import { colors, layout, radius, space } from '../tokens';
+import { layout } from '../tokens';
 import { useLanguage } from '../../i18n/LanguageProvider';
 import { ChoiceChips } from '../../ui-v3/screens/support';
 
@@ -81,19 +80,16 @@ function raceDateBounds(today = new Date()) {
 }
 
 export function GoalStep({ goal, options, saving, onSave }: GoalStepProps) {
-  const { t } = useLanguage();
+  const { t, language } = useLanguage();
   const nameRef = useRef<TextInput>(null);
   const paceRef = useRef<TextInput>(null);
   const totalRef = useRef<View>(null);
   const distanceRefs = { swim: useRef<TextInput>(null), bike: useRef<TextInput>(null), run: useRef<TextInput>(null) };
   const splitRefs = { swim: useRef<View>(null), bike: useRef<View>(null), run: useRef<View>(null) };
   const [validationAttempted, setValidationAttempted] = useState(false);
-  const [selectedKind, setSelectedKind] = useState<
-    GoalPlanningOption['goal_kind'] | null
-  >(goal ? 'race_event' : null);
-  const [raceType, setRaceType] = useState<RaceType>(
-    goal?.race_type ?? 'triathlon',
-  );
+  // No race type is assumed: the athlete picks one, and only then are the
+  // distance and time fields for its legs shown.
+  const [raceType, setRaceType] = useState<RaceType | null>(goal?.race_type ?? null);
   const [raceName, setRaceName] = useState(goal?.race_name ?? '');
   const [specificFocus, setSpecificFocus] = useState(goal?.specific_focus ?? '');
   const [targetDate, setTargetDate] = useState(goal?.race_date ?? '');
@@ -103,9 +99,9 @@ export function GoalStep({ goal, options, saving, onSave }: GoalStepProps) {
   const [runGoalInput, setRunGoalInput] = useState<'time' | 'pace'>('time');
   const [runGoalPace, setRunGoalPace] = useState('');
   const [distances, setDistances] = useState<Record<Discipline, string>>({
-    swim: goal?.swim_distance_meters?.toString() ?? '',
-    bike: goal?.bike_distance_meters?.toString() ?? '',
-    run: goal?.run_distance_meters?.toString() ?? '',
+    swim: distanceInputValue(goal?.swim_distance_meters, 'swim', language),
+    bike: distanceInputValue(goal?.bike_distance_meters, 'bike', language),
+    run: distanceInputValue(goal?.run_distance_meters, 'run', language),
   });
   const [disciplineTimeSeconds, setDisciplineTimeSeconds] = useState<
     Record<Discipline, number | null>
@@ -116,11 +112,11 @@ export function GoalStep({ goal, options, saving, onSave }: GoalStepProps) {
   });
   const normalizedTargetDate = normalizeRaceDate(targetDate);
   const raceBounds = raceDateBounds();
-  const disciplines = raceDisciplines[raceType];
+  const disciplines = raceType ? raceDisciplines[raceType] : [];
   const parsedDistances = Object.fromEntries(
     disciplines.map((discipline) => [
       discipline,
-      parsePositiveInteger(distances[discipline]),
+      parseDistanceInput(distances[discipline], discipline),
     ]),
   ) as Partial<Record<Discipline, number | null>>;
   const paceSeconds = parseRunPace(runGoalPace);
@@ -134,7 +130,8 @@ export function GoalStep({ goal, options, saving, onSave }: GoalStepProps) {
     0,
   );
   const valid = Boolean(
-    raceName.trim() &&
+    raceType &&
+      raceName.trim() &&
       normalizedTargetDate &&
       effectiveTotalTimeSeconds !== null &&
       effectiveTotalTimeSeconds > 0 &&
@@ -154,7 +151,7 @@ export function GoalStep({ goal, options, saving, onSave }: GoalStepProps) {
         !value
           ? t('onboarding.goal.distanceRequired')
           : parsedDistances[discipline] === null
-            ? t('onboarding.goal.distanceInvalid')
+            ? t(distanceUnit(discipline) === 'meters' ? 'onboarding.goal.distanceInvalid' : 'onboarding.goal.distanceInvalidKilometers')
             : null,
       ];
     }),
@@ -169,6 +166,7 @@ export function GoalStep({ goal, options, saving, onSave }: GoalStepProps) {
     ]),
   ) as Record<Discipline, string | null>;
   const goalValidationMessages = [
+    !raceType ? t('onboarding.goal.missing.raceType') : null,
     !raceName.trim() ? t('onboarding.goal.missing.raceName') : null,
     !targetDate.trim()
       ? t('onboarding.goal.missing.raceDate')
@@ -186,7 +184,7 @@ export function GoalStep({ goal, options, saving, onSave }: GoalStepProps) {
           )
         : null,
     ),
-    effectiveTotalTimeSeconds === null
+    !raceType ? null : effectiveTotalTimeSeconds === null
       ? raceType === 'run' && runGoalInput === 'pace' ? t('onboarding.goal.missing.validPace') : t('onboarding.goal.missing.totalTime')
       : effectiveTotalTimeSeconds <= 0
         ? t('onboarding.goal.missing.validTotalTime')
@@ -200,12 +198,12 @@ export function GoalStep({ goal, options, saving, onSave }: GoalStepProps) {
       ? t('onboarding.goal.missing.totalNotShorter')
       : null,
   ].filter((message): message is string => message !== null);
+  // Personal goals have no approved planning rules yet, so a race is the only
+  // goal that can be saved; the description says personal goals follow later.
   const raceOption = options.find(
     (option) => option.goal_family === 'race_event',
   );
-  const personalOptions = options.filter(
-    (option) => option.goal_kind === 'personal_goal',
-  );
+  const raceAvailable = goal !== null || raceOption?.availability === 'available';
 
   const raceTypeOptions: SelectOption<RaceType>[] = [
     { value: 'run', label: t('common.run') },
@@ -223,18 +221,11 @@ export function GoalStep({ goal, options, saving, onSave }: GoalStepProps) {
       description={t('onboarding.goal.description')}
       title={t('onboarding.goal.title')}
     >
-      <View accessibilityRole="radiogroup" accessibilityLabel={t('onboarding.goal.groupLabel')} style={styles.choices}>
-        <ChoiceRow label={t('onboarding.goal.available', { label: raceOption?.label ?? t('onboarding.goal.raceEvent') })}
-          accessibilityLabel={raceOption?.label ?? t('onboarding.goal.raceEvent')}
-          hint={t('onboarding.goal.raceHint')}
-          selected={selectedKind === 'race_event'} disabled={raceOption?.availability !== 'available'} onPress={() => setSelectedKind('race_event')} />
-        <ChoiceRow label={t('onboarding.goal.personalComingLater')} accessibilityLabel={t('onboarding.goal.personal')}
-          hint={t('onboarding.goal.personalHint')}
-          selected={selectedKind === 'personal_goal'} onPress={() => setSelectedKind('personal_goal')} />
-      </View>
-      {selectedKind === 'race_event' ? (
+      {raceAvailable ? (
         <>
           <SelectField
+            error={validationAttempted && !raceType ? t('onboarding.goal.raceTypeRequired') : undefined}
+            required
             label={t('onboarding.goal.raceType')}
             onChange={setRaceType}
             options={raceTypeOptions}
@@ -282,7 +273,7 @@ export function GoalStep({ goal, options, saving, onSave }: GoalStepProps) {
                       ? distanceErrors[discipline] ?? undefined
                       : undefined
                   }
-                  inputMode="numeric"
+                  inputMode={distanceUnit(discipline) === 'meters' ? 'numeric' : 'decimal'}
                   inputRef={distanceRefs[discipline]}
                   icon={discipline}
                   label={t('onboarding.goal.distance')}
@@ -292,8 +283,8 @@ export function GoalStep({ goal, options, saving, onSave }: GoalStepProps) {
                       [discipline]: value,
                     }))
                   }
-                  placeholder={discipline === 'swim' ? '1500' : '10000'}
-                  unit="meter"
+                  placeholder={discipline === 'swim' ? '1500' : '10'}
+                  unit={distanceUnit(discipline) === 'meters' ? 'meter' : 'km'}
                   value={distances[discipline]}
                   required
                 />
@@ -303,7 +294,7 @@ export function GoalStep({ goal, options, saving, onSave }: GoalStepProps) {
                       ? disciplineTimeErrors[discipline] ?? undefined
                       : undefined
                   }
-                  hint={t('onboarding.goal.splitHint')}
+                  optionalLabel={t('onboarding.optional')}
                   focusRef={splitRefs[discipline]}
                   label={t('onboarding.goal.splitLabel')}
                   onChange={(value) =>
@@ -320,7 +311,7 @@ export function GoalStep({ goal, options, saving, onSave }: GoalStepProps) {
               ? <FormSection key={discipline} title={t(`common.${discipline}`)}>{fields}</FormSection>
               : <Fragment key={discipline}>{fields}</Fragment>;
           })}
-          <Closing>
+          {raceType ? <Closing>
             {raceType === 'run' ? (
               <ChoiceChips
                 accessibilityLabel={t('onboarding.goal.targetMode')}
@@ -353,7 +344,6 @@ export function GoalStep({ goal, options, saving, onSave }: GoalStepProps) {
                         : undefined
                   : undefined
               }
-              hint={t('onboarding.goal.totalHint')}
               focusRef={totalRef}
               label={t('onboarding.goal.totalLabel')}
               onChange={setTotalTimeSeconds}
@@ -369,8 +359,10 @@ export function GoalStep({ goal, options, saving, onSave }: GoalStepProps) {
               style={styles.multiline}
               value={specificFocus}
             />
-          </Closing>
-          {validationAttempted && goalValidationMessages.length > 0 ? (
+          </Closing> : null}
+          {/* One missing field is already marked at the field itself; a summary
+              only helps when several are spread over the form. */}
+          {validationAttempted && goalValidationMessages.length > 1 ? (
             <Notice tone="error">
               {t('onboarding.goal.missingFields', { fields: goalValidationMessages.join(', ') })}
             </Notice>
@@ -384,8 +376,9 @@ export function GoalStep({ goal, options, saving, onSave }: GoalStepProps) {
               if (!valid) {
                 const distance = disciplines.find((discipline) => distanceErrors[discipline]);
                 const split = disciplines.find((discipline) => disciplineTimeErrors[discipline]);
+                // The race type and date pickers have no focus target; their errors show at the field.
+                if (!raceType) return;
                 if (!raceName.trim()) nameRef.current?.focus();
-                // The date picker has no focus target; its error is shown at the field.
                 else if (!normalizedTargetDate) return;
                 else if (distance) distanceRefs[distance].current?.focus();
                 else if (raceType === 'run' && runGoalInput === 'pace' && paceSeconds === null) paceRef.current?.focus();
@@ -394,7 +387,7 @@ export function GoalStep({ goal, options, saving, onSave }: GoalStepProps) {
                 return;
               }
               void onSave({
-                race_type: raceType,
+                race_type: raceType!,
                 race_name: raceName.trim(),
                 race_date: normalizedTargetDate!,
                 ...Object.fromEntries(
@@ -422,38 +415,11 @@ export function GoalStep({ goal, options, saving, onSave }: GoalStepProps) {
             }}
           />
         </>
-      ) : null}
-      {selectedKind === 'personal_goal' ? (
-        <FormSection>
-          <View style={styles.copy}>
-            <Text variant="label" accessibilityRole="header">{t('onboarding.goal.personalTitle')}</Text>
-            <Text variant="supporting" tone="textMuted">{t('onboarding.goal.personalText')}</Text>
-          </View>
-          {personalOptions.length > 0 ? (
-            <View>
-              {personalOptions.map((option) => (
-                <View key={option.goal_family} style={styles.personalRow}>
-                  <Text variant="label" style={styles.personalLabel}>{option.label}</Text>
-                  <View style={styles.badge}>
-                    <Text variant="caption" tone="warning">{t('onboarding.goal.comingLater')}</Text>
-                  </View>
-                </View>
-              ))}
-            </View>
-          ) : null}
-        </FormSection>
-      ) : null}
+      ) : <Notice>{t('onboarding.goal.raceUnavailable')}</Notice>}
     </FormComposition>
   );
 }
 
 const styles = StyleSheet.create({
-  choices: { gap: space[8] },
-  copy: { gap: space[4] },
   multiline: { minHeight: layout.multilineFieldHeight, textAlignVertical: 'top' },
-  personalRow: { flexDirection: 'row', flexWrap: 'wrap', alignItems: 'center', justifyContent: 'space-between',
-    columnGap: space[12], rowGap: space[4], paddingVertical: space[12],
-    borderTopWidth: StyleSheet.hairlineWidth, borderColor: colors.border },
-  personalLabel: { flexShrink: 1 },
-  badge: { backgroundColor: colors.warningSoft, paddingHorizontal: space[8], paddingVertical: space[4], borderRadius: radius.inset },
 });

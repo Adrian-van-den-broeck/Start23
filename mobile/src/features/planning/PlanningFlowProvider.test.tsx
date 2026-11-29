@@ -1,5 +1,5 @@
 import { weekHomeViewModel } from '../../ui-v2/utils/weekHomeViewModel';
-import { act, render, waitFor } from '@testing-library/react-native';
+import { act, fireEvent, render, waitFor } from '@testing-library/react-native';
 import * as SecureStore from 'expo-secure-store';
 import type { PropsWithChildren } from 'react';
 
@@ -7,12 +7,17 @@ import * as api from '../../api/client';
 import type { CalendarResponse, PendingWorkoutAlternatives } from '../../api/types';
 import { LanguageProvider } from '../../i18n/LanguageProvider';
 import { UiVersionProvider, useUiVersion } from '../../ui/UiVersionProvider';
+import type { WeeklyCheckIn, WeeklyPlan } from '../../api/types';
+import fixtures from '../../../../docs/ui/evidence/final-visual-batch-12/public-fixtures.json';
+import { CheckInScreen } from '../../screens/CheckInScreen';
 import { PlanningFlowProvider, usePlanningCalendar, usePlanningFlow } from './PlanningFlowProvider';
 import { activePlan, draft, occurrence, onboarding, pendingPlan, proposal, warning, workout } from './planning.test-fixtures';
 
 jest.mock('expo-secure-store', () => ({ getItemAsync: jest.fn(), setItemAsync: jest.fn(), deleteItemAsync: jest.fn(), WHEN_UNLOCKED_THIS_DEVICE_ONLY: 'device-only' }));
 jest.mock('../../api/client', () => ({
-  approvePlanProposal: jest.fn(), createSwipeWeekDraft: jest.fn(), editPendingWorkout: jest.fn(), getCalendar: jest.fn(),
+  approvePlanProposal: jest.fn(), confirmWeeklyCheckInContext: jest.fn(), createCheckInPlanProposal: jest.fn(),
+  createSwipeWeekDraft: jest.fn(), extractWeeklyCheckInContextCandidate: jest.fn(), saveWeeklyCheckInContext: jest.fn(),
+  startWeeklyCheckIn: jest.fn(), editPendingWorkout: jest.fn(), getCalendar: jest.fn(),
   getOnboarding: jest.fn(), getPendingWorkoutAlternatives: jest.fn(), getSwipeWeekDraft: jest.fn(), getWeeklyPlan: jest.fn(),
   markGoalAchieved: jest.fn(), movePlannedWorkout: jest.fn(), placeSwipeWeekWorkout: jest.fn(), rejectPlanProposal: jest.fn(),
   submitSwipeWeekDraft: jest.fn(), transitionSwipeWeekDraft: jest.fn(), validatePlanLayout: jest.fn(),
@@ -684,4 +689,30 @@ test('server-returned revision may renew every workout ID; only selected repeate
   expect(api.movePlannedWorkout).toHaveBeenCalledWith('token-a', workout.id, 2, '2026-10-10');
   expect(flow.plan).toBe(updated); expect(flow.activePlan?.workouts).toEqual([moved, returnedSibling]);
   expect(returnedSibling.template_id).toBe(workout.template_id); expect(returnedSibling.scheduled_date).toBe(sibling.scheduled_date);
+});
+
+test('approving a reopened check-in proposal makes it the plan Week, Calendar and a restart use', async () => {
+  await loadedPlan();
+  const nextWeek = '2026-10-12';
+  const pendingNext: WeeklyPlan = { ...pendingPlan, id: 'plan-next', week_start: nextWeek, active_revision: null, revision: 1, proposal: { ...proposal, base_plan_revision: 0 } };
+  const approvedNext: WeeklyPlan = { ...activePlan, id: 'plan-next', week_start: nextWeek, active_revision: 1, revision: 1, revision_state: 'active' };
+  // The proposal was created earlier, but its response never reached this screen.
+  const completed = { ...(fixtures.confirmed as WeeklyCheckIn), status: 'completed', plan_proposal_id: proposal.id } as WeeklyCheckIn;
+  jest.mocked(api.startWeeklyCheckIn).mockResolvedValue(completed);
+  jest.mocked(api.createCheckInPlanProposal).mockResolvedValue({ proposal: pendingNext.proposal!, plan: pendingNext });
+  jest.mocked(api.approvePlanProposal).mockResolvedValue({} as Awaited<ReturnType<typeof api.approvePlanProposal>>);
+  jest.mocked(api.getWeeklyPlan).mockImplementation(async (_token, id) => id === 'plan-next' ? approvedNext : activePlan);
+  const back = jest.fn();
+  const view = await render(<Host><Probe /><CheckInScreen accessToken="token-a" onBack={back} onSignOut={jest.fn(async () => undefined)} /></Host>);
+
+  await fireEvent.press(view.getByRole('button', { name: 'Start check-in' }));
+  await fireEvent.press(await view.findByRole('button', { name: 'Voorstel goedkeuren' }));
+
+  await waitFor(() => expect(back).toHaveBeenCalledTimes(1));
+  expect(api.createCheckInPlanProposal).toHaveBeenCalledWith('token-a', completed.id);
+  expect(api.approvePlanProposal).toHaveBeenCalledWith('token-a', proposal.id, 0);
+  expect(flow.plan).toBe(approvedNext);
+  expect(flow.activePlan).toBe(approvedNext);
+  expect(flow.weekStart).toBe(nextWeek);
+  expect(SecureStore.setItemAsync).toHaveBeenCalledWith('start23.latest-plan-id', 'plan-next', expect.anything());
 });

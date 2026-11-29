@@ -1,6 +1,7 @@
 import { studioPresentation } from '../../ui-v3/presentation';
 import { StyleSheet, View } from 'react-native';
 import { useLanguage } from '../../i18n/LanguageProvider';
+import { formatDistance, formatDistanceSpoken } from '../../lib/distance';
 import { Text } from '../primitives/Text';
 import { Divider } from '../primitives/Divider';
 import { IconTile } from '../primitives/IconTile';
@@ -11,7 +12,7 @@ import type { ActivityViewModel } from '../utils/activityViewModel';
 import { SportIndicator } from './SportIndicator';
 
 export function ActivitySummary({ activity }: { activity: ActivityViewModel }) {
-  const { t } = useLanguage();
+  const { t, language } = useLanguage();
   const message = activity.publicMessage ?? (activity.result === 'awaiting_rpe' ? t('rpe.awaiting') : t(`activity.message.${activity.result}`));
   const outcome = t(`activity.result.${activity.result}`);
   const feedback = activity.rpe !== null ? `${activity.rpeDescription} (RPE ${activity.rpe})` : null;
@@ -33,8 +34,8 @@ export function ActivitySummary({ activity }: { activity: ActivityViewModel }) {
     <View style={studioPresentation ? styles.measures : styles.stack}>
     {activity.durationMinutes !== null ? <ActivityFact icon="clock" label={t('common.durationMinutes', { minutes: activity.durationMinutes })}
       accessibilityLabel={t('detail.minutesSpoken', { value: activity.durationMinutes })} /> : null}
-    {activity.distanceMeters !== null ? <ActivityFact icon="location" label={t('detail.meters', { value: activity.distanceMeters })}
-      accessibilityLabel={t('detail.metersSpoken', { value: activity.distanceMeters })} /> : null}
+    {activity.distanceMeters !== null ? <ActivityFact icon="location" label={formatDistance(activity.distanceMeters, activity.discipline, language)}
+      accessibilityLabel={formatDistanceSpoken(activity.distanceMeters, activity.discipline, language)} /> : null}
     </View>
     {activity.pace !== null ? <ActivityFact icon="clock" label={t('activities.pace', { value: activity.pace })} /> : null}
     {activity.source ? <ActivityFact icon="activities" label={t('activities.source')} /> : null}

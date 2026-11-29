@@ -1,8 +1,10 @@
 import { SwipeSurface } from '../../ui-v3/SwipeSurface';
 import { studioPresentation } from '../../ui-v3/presentation';
 import { Masthead } from '../../ui-v3/Masthead';
+import { useDragScroll, type WeekDrag } from '../../ui-v3/WeekDragBoard';
+import Animated from 'react-native-reanimated';
 import type { ReactNode } from 'react';
-import { ScrollView, StyleSheet, View, useWindowDimensions, type ScrollViewProps } from 'react-native';
+import { StyleSheet, View, useWindowDimensions, type ScrollViewProps } from 'react-native';
 import { ShellSafeArea } from '../components/ShellInsets';
 import { HeaderAction, ProfileAction } from '../components/AppHeader';
 import { HeaderLandscape } from '../assets/HeaderLandscape';
@@ -21,11 +23,12 @@ import { Text } from '../primitives/Text';
 import { colors, layout, space } from '../tokens';
 import type { CalendarViewModel } from '../utils/calendarViewModel';
 
-export function CalendarScreen({ model, mode, anchor, loading, error, onModeChange, onMove, onToday, onSelectDate, onRetry, onOpenWorkout, onMoveWorkout, onBack, onProfile, controls, scrollProps }: {
+export function CalendarScreen({ model, mode, anchor, loading, error, onModeChange, onMove, onToday, onSelectDate, onRetry, onOpenWorkout, onMoveWorkout, drag, onBack, onProfile, controls, scrollProps }: {
   model: CalendarViewModel; mode: CalendarMode; anchor: string; loading: boolean; error: string | null;
   onModeChange: (mode: CalendarMode) => void; onMove: (direction: -1 | 1) => void; onToday: () => void;
   onSelectDate: (date: string) => void; onRetry: () => void; onOpenWorkout: (id: string) => void; onBack: () => void;
   onMoveWorkout?: (id: string) => (() => void) | undefined;
+  drag?: WeekDrag;
   controls?: ReactNode; scrollProps?: ScrollViewProps;
   onProfile?: () => void;
 }) {
@@ -33,8 +36,10 @@ export function CalendarScreen({ model, mode, anchor, loading, error, onModeChan
   const fullDate = (date: string) => parseCalendarDate(date).toLocaleDateString(locale, { weekday: 'long', day: 'numeric', month: 'long', year: 'numeric' });
   const { width, fontScale } = useWindowDimensions();
   const stacked = width < 393 || fontScale >= 1.5;
+  const { scroll, dragging, onContentSizeChange } = useDragScroll();
   return <ShellSafeArea style={styles.frame}>
-    <ScrollView testID="calendar-scroll" {...scrollProps} style={styles.scroll} contentContainerStyle={styles.content}>
+    <Animated.ScrollView ref={scroll.ref} testID="calendar-scroll" {...scrollProps} scrollEnabled={!dragging}
+      onContentSizeChange={onContentSizeChange} style={styles.scroll} contentContainerStyle={styles.content}>
       {studioPresentation ? <Masthead title={t('calendar.title')}
         leading={<HeaderAction label={t('week.return')} onPress={onBack} />}
         trailing={onProfile ? <ProfileAction label={t('planning.profile')} onPress={onProfile} /> : undefined}>
@@ -54,11 +59,12 @@ export function CalendarScreen({ model, mode, anchor, loading, error, onModeChan
       </View>}
       <SegmentedControl options={(['week', 'month'] as const).map(value => ({ value, label: t(`calendar.${value}`) }))}
         role="tab" value={mode} onChange={onModeChange} accessibilityLabel={t('calendar.title')} />
-      <SwipeSurface style={styles.notice} translate={false} context={mode + anchor} onSwipe={direction => onMove(direction === 1 ? -1 : 1)}>
+      <SwipeSurface style={styles.notice} translate={false} disabled={dragging} context={mode + anchor} onSwipe={direction => onMove(direction === 1 ? -1 : 1)}>
         <CalendarRangeNavigation model={model} mode={mode} anchor={anchor} onMove={onMove} onToday={onToday} />
         {loading ? <Text accessibilityLiveRegion="polite">{t('common.loading')}</Text> : null}
         {error ? <Card style={styles.notice}><Text accessibilityLiveRegion="polite" style={{ color: colors.destructive }}>{t('calendar.loadFailed')}</Text><Text>{error}</Text><Button label={t('calendar.retry')} onPress={onRetry} /></Card> : null}
-        {mode === 'week' ? <WeekAgenda days={model.days} known={model.rangeKnown} onOpenWorkout={onOpenWorkout} onMoveWorkout={onMoveWorkout} /> : <>
+        {mode === 'week' ? <WeekAgenda days={model.days} known={model.rangeKnown} onOpenWorkout={onOpenWorkout} onMoveWorkout={onMoveWorkout}
+          drag={drag && { ...drag, scroll }} /> : <>
           <MonthGrid days={model.days} known={model.rangeKnown} onSelectDate={onSelectDate} />
           {studioPresentation ? <View testID="calendar-selected-day" style={styles.selectedFlat}>
             <DayHeader day={model.selectedDay} known={model.rangeKnown} />
@@ -81,7 +87,7 @@ export function CalendarScreen({ model, mode, anchor, loading, error, onModeChan
         {model.retainedDays.length ? <WeekAgenda days={model.retainedDays} known onOpenWorkout={onOpenWorkout} onMoveWorkout={onMoveWorkout} /> : <Text>{t('calendar.retainedEmpty')}</Text>}
       </View> : null}
       {controls ? <View style={styles.notice}><Divider />{controls}</View> : null}
-    </ScrollView>
+    </Animated.ScrollView>
   </ShellSafeArea>;
 }
 const styles = StyleSheet.create({

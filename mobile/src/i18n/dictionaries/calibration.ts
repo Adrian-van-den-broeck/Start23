@@ -12,6 +12,8 @@ export default defineDictionary({
   'calibration.protocol.swimCss': 'CSS 400/200 m-test',
   'calibration.protocol.week1Run': 'Week-1-loopkalibratie',
   'calibration.protocol.week1Bike': 'Week-1-fietskalibratie',
+  'calibration.protocol.week1Run2': 'Loopkalibratie: zone 2 en maximaal blok',
+  'calibration.protocol.week1Bike2': 'Fietskalibratie: zone 2 en maximaal blok',
   'calibration.protocol.week1Swim': 'Week-1-zwemkalibratie',
   'calibration.protocol.other': 'Protocol',
 
@@ -21,13 +23,14 @@ export default defineDictionary({
   'calibration.purpose.recoveryBetweenTests': 'Actief herstel',
   'calibration.purpose.calibrationObservation': 'Kalibratieblok',
   'calibration.purpose.optionalCalibrationObservation': 'Optioneel kalibratieblok',
+  'calibration.purpose.thresholdCalibrationObservation': 'Maximaal blok: geef alles',
   'calibration.purpose.other': 'Blok',
 
   'calibration.guidance.power': 'vermogen',
   'calibration.guidance.heartRate': 'hartslag',
   'calibration.guidance.combined': 'hartslag en vermogen/tempo',
   'calibration.guidance.pace': 'tempo',
-  'calibration.guidance.rpeOnly': 'alleen RPE',
+  'calibration.guidance.rpeOnly': 'alleen op gevoel',
 
   'calibration.metric.swimCss': 'CSS (sec/100 m)',
   'calibration.metric.bikeFtp': 'FTP (watt)',
@@ -37,7 +40,7 @@ export default defineDictionary({
 
   'calibration.result.insufficientData': 'Meer of betere gegevens nodig',
   'calibration.result.insufficientProtocol': 'Protocolregel ontbreekt',
-  'calibration.result.rpeOnly': 'Veilig als RPE-only opgeslagen',
+  'calibration.result.rpeOnly': 'Veilig opgeslagen, alleen op gevoel',
   'calibration.result.provisionallyCalibrated': 'Historisch: voorlopig gekalibreerd',
   'calibration.result.thresholdEstimated': 'Drempel geschat',
 
@@ -48,9 +51,9 @@ export default defineDictionary({
   'calibration.reason.thresholdNotPermittedSubmaximal':
     'Deze test is beoordeeld met een oudere versie die nog geen drempel berekende.',
   'calibration.reason.sensorDataMissing':
-    'Er waren geen bruikbare sensorgegevens; de RPE-observatie blijft wel bewaard.',
-  'calibration.reason.missingSessionRpe': 'De sessie-RPE ontbreekt.',
-  'calibration.reason.missingBlockRpe': 'Een verplichte blok-RPE ontbreekt.',
+    'Er waren geen bruikbare sensorgegevens; hoe zwaar het voelde blijft wel bewaard.',
+  'calibration.reason.missingSessionRpe': 'Je hebt niet ingevuld hoe zwaar de hele training voelde.',
+  'calibration.reason.missingBlockRpe': 'Voor een verplicht blok ontbreekt hoe zwaar het voelde.',
   'calibration.reason.sensorQualityInsufficient': 'De meetkwaliteit was onvoldoende.',
   'calibration.reason.requiredSegmentMissing': 'Een verplicht testblok ontbreekt.',
   'calibration.reason.testSegmentIncomplete': 'Een verplicht blok is niet voltooid.',
@@ -59,7 +62,7 @@ export default defineDictionary({
     'Het resultaat vraagt een nog niet goedgekeurde afrondingsregel.',
   'calibration.reason.other': 'Er speelt nog een andere reden mee.',
 
-  'calibration.error.rpeRange': '{label} moet een heel getal van 1 tot en met 10 zijn.',
+  'calibration.error.rpeRange': 'Kies een waarde van 1 tot en met 10 bij "{label}".',
   'calibration.error.positive': '{label} moet positief zijn.',
   'calibration.error.runPace': 'Vul looptempo in als min:sec per km, bijvoorbeeld 5:00.',
   'calibration.error.completeness': 'Meetdekking moet tussen 0 en 100 procent liggen.',
@@ -80,8 +83,8 @@ export default defineDictionary({
   'calibration.error.zonesFailed': 'Het zonevoorstel kon niet worden bevestigd.',
 
   'calibration.field.totalDuration': 'Totale duur',
-  'calibration.field.sessionRpe': 'Sessie-RPE',
-  'calibration.field.blockRpe': 'Blok-RPE voor {segment}',
+  'calibration.field.sessionRpe': 'Hoe zwaar voelde de hele training?',
+  'calibration.field.blockRpe': 'Hoe zwaar voelde dit blok? ({segment})',
   'calibration.blockName': 'blok {order} ({purpose})',
   'calibration.field.last20Power': 'Vermogen over de laatste 20 minuten',
   'calibration.field.averageHeartRate': 'Gemiddelde hartslag',
@@ -100,11 +103,12 @@ export default defineDictionary({
   'calibration.continue': 'Ga verder',
   'calibration.empty.title': 'Geen protocol gekozen',
   'calibration.empty.body':
-    'Kies tijdens de intake eerst een veldtest of Week-1-kalibratie. RPE-only en bekende waarden hebben geen protocoluitvoering.',
+    'Kies tijdens de intake eerst een veldtest of Week-1-kalibratie. Trainen op gevoel en bekende waarden hebben geen test om uit te voeren.',
   'calibration.empty.backToIntake': 'Terug naar intake',
   'calibration.painWarning': 'Stop als je pijn voelt',
   'calibration.type.fieldTest': 'Veldtest',
   'calibration.type.submaximal': 'Submaximaal',
+  'calibration.type.calibration': 'Kalibratie',
   'calibration.reviewedVersion': 'Beoordeeld v{version}',
   'calibration.guidanceIntro':
     'Uitvoering op {guidance}. Volg de blokken hieronder en vul je feedback direct in.',
@@ -156,6 +160,8 @@ export default defineDictionary({
   'calibration.zoneState.provisionally_calibrated': 'voorlopig gekalibreerd',
   'calibration.zoneState.pending_protocol': 'wachten op test of kalibratie',
   'calibration.zoneState.pending_athlete_confirmation': 'wachten op jouw bevestiging',
+  'calibration.zoneState.active': 'actief',
+  'calibration.zoneState.unchanged': 'niet gewijzigd',
   'calibration.zoneState.other': 'status onbekend',
   'calibration.primary': 'primair',
   'calibration.secondary': 'secundair',
@@ -186,6 +192,8 @@ export default defineDictionary({
   'calibration.protocol.swimCss': 'CSS 400/200 m test',
   'calibration.protocol.week1Run': 'Week 1 run calibration',
   'calibration.protocol.week1Bike': 'Week 1 bike calibration',
+  'calibration.protocol.week1Run2': 'Run calibration: zone 2 and maximal block',
+  'calibration.protocol.week1Bike2': 'Bike calibration: zone 2 and maximal block',
   'calibration.protocol.week1Swim': 'Week 1 swim calibration',
   'calibration.protocol.other': 'Protocol',
 
@@ -195,13 +203,14 @@ export default defineDictionary({
   'calibration.purpose.recoveryBetweenTests': 'Active recovery',
   'calibration.purpose.calibrationObservation': 'Calibration block',
   'calibration.purpose.optionalCalibrationObservation': 'Optional calibration block',
+  'calibration.purpose.thresholdCalibrationObservation': 'Maximal block: give everything',
   'calibration.purpose.other': 'Block',
 
   'calibration.guidance.power': 'power',
   'calibration.guidance.heartRate': 'heart rate',
   'calibration.guidance.combined': 'heart rate and power/pace',
   'calibration.guidance.pace': 'pace',
-  'calibration.guidance.rpeOnly': 'RPE only',
+  'calibration.guidance.rpeOnly': 'by feel only',
 
   'calibration.metric.swimCss': 'CSS (sec/100 m)',
   'calibration.metric.bikeFtp': 'FTP (watts)',
@@ -211,7 +220,7 @@ export default defineDictionary({
 
   'calibration.result.insufficientData': 'More or better data needed',
   'calibration.result.insufficientProtocol': 'Protocol rule missing',
-  'calibration.result.rpeOnly': 'Safely saved as RPE only',
+  'calibration.result.rpeOnly': 'Safely saved, by feel only',
   'calibration.result.provisionallyCalibrated': 'Historical: provisionally calibrated',
   'calibration.result.thresholdEstimated': 'Threshold estimated',
 
@@ -222,9 +231,9 @@ export default defineDictionary({
   'calibration.reason.thresholdNotPermittedSubmaximal':
     'This test was evaluated with an older version that did not calculate a threshold yet.',
   'calibration.reason.sensorDataMissing':
-    'There was no usable sensor data; the RPE observation is still kept.',
-  'calibration.reason.missingSessionRpe': 'The session RPE is missing.',
-  'calibration.reason.missingBlockRpe': 'A required block RPE is missing.',
+    'There was no usable sensor data; how hard it felt is still kept.',
+  'calibration.reason.missingSessionRpe': 'You did not say how hard the whole session felt.',
+  'calibration.reason.missingBlockRpe': 'How hard a required block felt is missing.',
   'calibration.reason.sensorQualityInsufficient': 'The measurement quality was insufficient.',
   'calibration.reason.requiredSegmentMissing': 'A required test block is missing.',
   'calibration.reason.testSegmentIncomplete': 'A required block was not completed.',
@@ -233,7 +242,7 @@ export default defineDictionary({
     'The result needs a rounding rule that has not been approved yet.',
   'calibration.reason.other': 'Another reason also applies.',
 
-  'calibration.error.rpeRange': '{label} must be a whole number from 1 to 10.',
+  'calibration.error.rpeRange': 'Choose a value from 1 to 10 for "{label}".',
   'calibration.error.positive': '{label} must be positive.',
   'calibration.error.runPace': 'Enter running pace as min:sec per km, for example 5:00.',
   'calibration.error.completeness': 'Data coverage must be between 0 and 100 percent.',
@@ -254,8 +263,8 @@ export default defineDictionary({
   'calibration.error.zonesFailed': 'The zone proposal could not be confirmed.',
 
   'calibration.field.totalDuration': 'Total duration',
-  'calibration.field.sessionRpe': 'Session RPE',
-  'calibration.field.blockRpe': 'Block RPE for {segment}',
+  'calibration.field.sessionRpe': 'How hard did the whole session feel?',
+  'calibration.field.blockRpe': 'How hard did this block feel? ({segment})',
   'calibration.blockName': 'block {order} ({purpose})',
   'calibration.field.last20Power': 'Power over the last 20 minutes',
   'calibration.field.averageHeartRate': 'Average heart rate',
@@ -274,11 +283,12 @@ export default defineDictionary({
   'calibration.continue': 'Continue',
   'calibration.empty.title': 'No protocol chosen',
   'calibration.empty.body':
-    'First choose a field test or Week 1 calibration during the intake. RPE only and known values have no protocol to perform.',
+    'First choose a field test or Week 1 calibration during the intake. Training by feel and known values have no test to perform.',
   'calibration.empty.backToIntake': 'Back to intake',
   'calibration.painWarning': 'Stop if you feel pain',
   'calibration.type.fieldTest': 'Field test',
   'calibration.type.submaximal': 'Submaximal',
+  'calibration.type.calibration': 'Calibration',
   'calibration.reviewedVersion': 'Reviewed v{version}',
   'calibration.guidanceIntro':
     'Guided by {guidance}. Follow the blocks below and fill in your feedback right away.',
@@ -330,6 +340,8 @@ export default defineDictionary({
   'calibration.zoneState.provisionally_calibrated': 'provisionally calibrated',
   'calibration.zoneState.pending_protocol': 'waiting for a test or calibration',
   'calibration.zoneState.pending_athlete_confirmation': 'awaiting your confirmation',
+  'calibration.zoneState.active': 'active',
+  'calibration.zoneState.unchanged': 'not changed',
   'calibration.zoneState.other': 'status unknown',
   'calibration.primary': 'primary',
   'calibration.secondary': 'secondary',

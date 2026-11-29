@@ -1,5 +1,6 @@
 import { useState, type ReactNode } from 'react';
-import { Pressable, StyleSheet, View } from 'react-native';
+import { StyleSheet, View } from 'react-native';
+import { MotionPressable as Pressable } from '../../components/MotionPressable';
 
 import { useLanguage } from '../../i18n/LanguageProvider';
 import { colors, layout, radius, space } from '../tokens';
@@ -18,25 +19,25 @@ export type SelectOption<T extends string | number> = {
 // A compact field that opens a sheet of options. Choosing an option only
 // reports it to the owner, which decides whether and when anything is saved.
 export function SelectField<T extends string | number>({ label, value, options, onChange, placeholder, hint, error,
-  disabled = false, renderValue }: {
+  disabled = false, required = false, renderValue }: {
   label: string; value: T | null; options: readonly SelectOption<T>[]; onChange: (value: T) => void;
-  placeholder: string; hint?: string; error?: string; disabled?: boolean;
+  placeholder: string; hint?: string; error?: string; disabled?: boolean; required?: boolean;
   renderValue?: (option: SelectOption<T>) => ReactNode;
 }) {
   const { t } = useLanguage();
   const [open, setOpen] = useState(false);
   const selected = options.find((option) => option.value === value) ?? null;
   const spokenValue = selected ? selected.accessibilityLabel ?? selected.label : placeholder;
-  return <FormField label={label} hint={hint} error={error}>
+  return <FormField label={required ? `${label} *` : label} hint={hint} error={error}>
     {() => <>
       <Pressable accessibilityRole="button" accessibilityLabel={`${label}: ${spokenValue}`}
         accessibilityHint={t('select.openHint')} accessibilityState={{ disabled, expanded: open }}
-        disabled={disabled} onPress={() => setOpen(true)}
+        disabled={disabled} onPress={() => setOpen(true)} pressedScale={1}
         style={({ pressed }) => [styles.trigger, error && styles.triggerError, disabled && styles.locked, pressed && styles.pressed]}>
         <View accessible={false} importantForAccessibility="no-hide-descendants" style={styles.triggerBody}>
           {selected ? renderValue?.(selected) ?? <>
             {selected.leading?.(true)}
-            <Text variant="label" style={styles.flex}>{selected.label}</Text>
+            <Text style={styles.flex}>{selected.label}</Text>
           </> : <Text tone="textMuted" style={styles.flex}>{placeholder}</Text>}
         </View>
         <Icon name="chevronDown" size={20} color={colors.textMuted} />

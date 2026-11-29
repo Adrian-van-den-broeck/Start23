@@ -2,8 +2,10 @@ import { studioPresentation } from '../../ui-v3/presentation';
 import { SegmentProfile } from '../../ui-v3/SegmentProfile';
 import { Surface } from '../../ui-v3/screens/support';
 import type { ReactNode } from 'react';
+import type { Discipline } from '../../api/types';
 import { StyleSheet, View } from 'react-native';
 import { useLanguage } from '../../i18n/LanguageProvider';
+import { formatDistance, formatDistanceSpoken } from '../../lib/distance';
 import { Text } from '../primitives/Text';
 import { Divider } from '../primitives/Divider';
 import { colors, layout, radius, space } from '../tokens';
@@ -16,8 +18,8 @@ function Target({ children }: { children: ReactNode }) {
   return studioPresentation ? <View style={styles.target}>{children}</View> : <>{children}</>;
 }
 
-export function SessionSequence({ segments }: { segments: readonly SegmentViewModel[] }) {
-  const { t } = useLanguage();
+export function SessionSequence({ discipline, segments }: { discipline: Discipline; segments: readonly SegmentViewModel[] }) {
+  const { t, language } = useLanguage();
   return <Surface elevated={false} style={styles.sequence}>
     <Text variant="sectionTitle" accessibilityRole="header">{t('detail.sequence')}</Text>
     {studioPresentation && <SegmentProfile segments={segments} />}
@@ -34,8 +36,8 @@ export function SessionSequence({ segments }: { segments: readonly SegmentViewMo
           {t('common.durationMinutes', { minutes: segment.measures.durationMinutes })}
         </Text> : null}
         {segment.measures.distanceMeters !== null ? <Text variant="label"
-          accessibilityLabel={t('detail.metersSpoken', { value: segment.measures.distanceMeters })}>
-          {t('detail.meters', { value: segment.measures.distanceMeters })}
+          accessibilityLabel={formatDistanceSpoken(segment.measures.distanceMeters, discipline, language)}>
+          {formatDistance(segment.measures.distanceMeters, discipline, language)}
         </Text> : null}
         </View>
         <View style={styles.targets}>

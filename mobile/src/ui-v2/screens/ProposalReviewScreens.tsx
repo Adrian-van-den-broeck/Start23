@@ -45,6 +45,7 @@ export function ProposalReviewScreen({ model, onEdit, onApprove, onReject, ...ta
         : <Text variant="label" tone="primary">{t('review.revision', { revision: model.revision })}</Text>}
       <Text variant={studioPresentation ? 'sectionTitle' : 'cardTitle'} accessibilityRole="header">{date}</Text>
       <Text variant={studioPresentation ? 'supporting' : 'body'}>{t(model.pending ? 'review.pending' : 'review.unavailable')}</Text>
+      {model.totalMinutes !== null ? <Text variant="supporting">{t('review.totalTime', { minutes: model.totalMinutes.toLocaleString(locale) })}</Text> : null}
       {model.explanation ? <><CardDivider /><Text variant={studioPresentation ? 'supporting' : 'body'} tone="textMuted">{model.explanation}</Text></> : null}
     </Surface>
     {model.activeRevision !== null ? <Notice title={t('common.active')}>{t('review.activeSeparate')}</Notice> : null}
@@ -98,7 +99,7 @@ export function ProposalAlternativesScreen({ model, workout, options, loading, o
         </View> : <SportIndicator discipline={item.discipline} size="focus" tone="primary">
           <Text variant="cardTitle" accessibilityRole="header">{item.name}</Text>
         </SportIndicator>}
-        <WorkoutFacts variant="focus" measures={{ durationMinutes: item.durationMinutes, distanceMeters: item.distanceMeters }} intensity={item.intensity} />
+        <WorkoutFacts variant="focus" discipline={item.discipline} measures={{ durationMinutes: item.durationMinutes, distanceMeters: item.distanceMeters }} intensity={item.intensity} />
         {item.description ? <Text variant={studioPresentation ? 'supporting' : 'body'} tone="textMuted">{item.description}</Text> : null}
         <ChoiceRow label={t('review.select')}
           accessibilityLabel={`${t('review.select')} · ${index + 1} · ${item.name}`}

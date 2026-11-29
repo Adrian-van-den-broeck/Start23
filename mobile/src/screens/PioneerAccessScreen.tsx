@@ -34,7 +34,7 @@ export function PioneerAccessScreen({ accessToken, onBack }: Props) {
   const [loading, setLoading] = useState(true);
   const [submitting, setSubmitting] = useState(false);
   const [error, setError] = useState<string | null>(null);
-  const idempotencyKeyRef = useRef(newIdempotencyKey());
+  const attemptRef = useRef<{ code: string; key: string } | null>(null);
   const inFlightRef = useRef(false);
 
   useEffect(() => {
@@ -66,14 +66,18 @@ export function PioneerAccessScreen({ accessToken, onBack }: Props) {
     setSubmitting(true);
     setError(null);
     try {
+      const normalized = code.trim().toUpperCase();
+      const attempt = attemptRef.current?.code === normalized
+        ? attemptRef.current : { code: normalized, key: newIdempotencyKey() };
+      attemptRef.current = attempt;
       const next = await redeemPioneerAccess(
         accessToken,
-        idempotencyKeyRef.current,
-        code,
+        attempt.key,
+        normalized,
       );
       setRedemption(next);
       setCode('');
-      idempotencyKeyRef.current = newIdempotencyKey();
+      attemptRef.current = null;
     } catch (caught) {
       setError(
         caught instanceof Error
@@ -98,8 +102,11 @@ export function PioneerAccessScreen({ accessToken, onBack }: Props) {
           {redemption ? <View accessibilityRole="summary"><Notice tone="success" title={t('integrations.account.pioneerActive')}>
             {t('integrations.account.pioneerRedeemedAt', { date: new Date(redemption.redeemed_at).toLocaleString(locale) })}
           </Notice></View> : <>
-            <Input autoCapitalize="characters" label={t('integrations.account.pioneerCode')} maxLength={32}
-              onChangeText={(value) => setCode(value.toUpperCase())} placeholder="PIONEER-XXXX" value={code} icon="document" />
+            <Input autoCapitalize="characters" editable={!submitting} label={t('integrations.account.pioneerCode')} maxLength={32}
+              onChangeText={(value) => {
+                setCode(value.toUpperCase());
+                setError(null);
+              }} placeholder="PIONEER-XXXX" value={code} icon="document" />
             <Button label={t('integrations.account.pioneerRedeem')} busy={submitting} disabled={submitting || code.trim().length < 8} onPress={() => void redeem()} />
           </>}
           {error ? <View accessible accessibilityRole="alert" accessibilityLabel={error}><Notice tone="error">{error}</Notice></View> : null}

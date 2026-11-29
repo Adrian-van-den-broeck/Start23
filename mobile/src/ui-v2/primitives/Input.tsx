@@ -11,12 +11,18 @@ export type InputProps = TextInputProps & FieldDetails & {
   disabled?: boolean; readOnly?: boolean; unit?: string; icon?: IconName; inputRef?: RefObject<TextInput | null>;
 };
 
+// Narrow screens and large text leave no room for an icon beside the value:
+// V3 drops it, V2 stacks it above the field. Every field type follows this.
+export function useCompactField() {
+  const { width, fontScale } = useWindowDimensions();
+  return width < 360 || fontScale >= 1.5;
+}
+
 export function Input({ label, hint, error, optionalLabel, disabledReason, disabled = false,
   readOnly = false, unit, icon, multiline = false, style, onFocus, onBlur, editable = true,
   accessibilityLabel, accessibilityHint, accessibilityState, inputRef, ...props }: InputProps) {
   const [focused, setFocused] = useState(false);
-  const { width, fontScale } = useWindowDimensions();
-  const compact = width < 360 || fontScale >= 1.5;
+  const compact = useCompactField();
   const locked = disabled || readOnly || !editable;
   const fullLabel = [accessibilityLabel ?? label, accessibilityLabel ? undefined : optionalLabel, unit].filter(Boolean).join(', ');
   return <FormField label={compact && unit ? `${label} (${unit})` : label} hint={hint} error={error}

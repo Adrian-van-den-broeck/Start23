@@ -39,7 +39,7 @@ export function WorkoutDetailScreen({ workout, onClose, embedded = false, scroll
             <View style={styles.expectedLabel}><RpeIndicator range={model.expectedRpe} /></View>
           </View>
         </Surface>
-        <SessionSequence segments={model.segments} />
+        <SessionSequence discipline={model.summary.discipline} segments={model.segments} />
         {model.rpeReference.length ? <Surface elevated={false} style={styles.referenceGroup}>
           <Button variant="secondary" label={t('detail.rpeReference')}
             accessibilityState={{ expanded: referenceExpanded }} onPress={() => setReferenceExpanded((value) => !value)} />

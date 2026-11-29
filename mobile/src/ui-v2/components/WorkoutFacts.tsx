@@ -1,6 +1,7 @@
 import { studioPresentation } from '../../ui-v3/presentation';
 import { StyleSheet, useWindowDimensions, View } from 'react-native';
 import { useLanguage } from '../../i18n/LanguageProvider';
+import { formatDistance, formatDistanceSpoken } from '../../lib/distance';
 import { Divider } from '../primitives/Divider';
 import { Icon } from '../primitives/Icon';
 import { IconTile } from '../primitives/IconTile';
@@ -9,10 +10,10 @@ import { colors, layout, space } from '../tokens';
 import type { WorkoutSummaryViewModel } from '../utils/workoutSummaryViewModel';
 
 /** Present supplied measures only; missing time never becomes a calculated value. */
-export function WorkoutFacts({ measures, intensity, variant = 'scheduled' }: Pick<WorkoutSummaryViewModel, 'measures' | 'intensity'> & {
+export function WorkoutFacts({ discipline, measures, intensity, variant = 'scheduled' }: Pick<WorkoutSummaryViewModel, 'discipline' | 'measures' | 'intensity'> & {
   variant?: 'scheduled' | 'focus';
 }) {
-  const { t } = useLanguage();
+  const { t, language } = useLanguage();
   const { width, fontScale } = useWindowDimensions();
   const { durationMinutes, distanceMeters } = measures;
   const stacked = width < 360 || fontScale >= 1.5 || variant === 'scheduled' || durationMinutes === null;
@@ -23,7 +24,7 @@ export function WorkoutFacts({ measures, intensity, variant = 'scheduled' }: Pic
     {durationMinutes !== null ? <View style={styles.item}><Icon name="clock" size={20} />
       <Text variant="numericCompact" accessibilityLabel={t('detail.minutesSpoken', { value: durationMinutes })}>{t('common.durationMinutes', { minutes: durationMinutes })}</Text></View> : null}
     {distanceMeters !== null ? <View style={styles.item}><Icon name="location" size={20} />
-      <Text variant={durationMinutes === null ? 'numericCompact' : 'label'} accessibilityLabel={t('detail.metersSpoken', { value: distanceMeters })}>{t('detail.meters', { value: distanceMeters })}</Text></View> : null}
+      <Text variant={durationMinutes === null ? 'numericCompact' : 'label'} accessibilityLabel={formatDistanceSpoken(distanceMeters, discipline, language)}>{formatDistance(distanceMeters, discipline, language)}</Text></View> : null}
     <View style={styles.item}><Icon name="intensity" size={20} /><Text variant="label">{t(`detail.intensity.${intensity}`)}</Text></View>
   </View>;
   return <View style={[styles.facts, stacked && styles.stacked]}>
@@ -36,8 +37,8 @@ export function WorkoutFacts({ measures, intensity, variant = 'scheduled' }: Pic
             {t('common.durationMinutes', { minutes: durationMinutes })}
           </Text> : null}
           {distanceMeters !== null ? <Text variant={durationMinutes === null ? 'numeric' : 'body'}
-            accessibilityLabel={t('detail.metersSpoken', { value: distanceMeters })}>
-            {t('detail.meters', { value: distanceMeters })}
+            accessibilityLabel={formatDistanceSpoken(distanceMeters, discipline, language)}>
+            {formatDistance(distanceMeters, discipline, language)}
           </Text> : null}
         </View>
       </View>

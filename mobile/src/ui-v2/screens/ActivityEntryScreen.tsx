@@ -13,6 +13,7 @@ import { Screen } from '../primitives/Screen';
 import { Text } from '../primitives/Text';
 import { space } from '../tokens';
 import { ActivityStatus } from './ActivitiesScreen';
+import { distanceUnit } from '../../lib/distance';
 
 const sports = ['swim', 'bike', 'run'] as const;
 // The server accepts at most 1440 minutes for one activity.
@@ -68,7 +69,8 @@ export function ActivityEntryScreen(props: {
             valueSeconds={durationSeconds(props.duration)}
             onChange={(seconds) => props.onDuration(seconds === null ? '' : String(seconds / 60))} />
         </View>
-        <Input label={t('activity.distance')} icon="location" inputMode="numeric" value={props.distance}
+        <Input label={t(distanceUnit(props.discipline) === 'meters' ? 'activity.distance' : 'activity.distanceKilometers')} icon="location"
+          inputMode={distanceUnit(props.discipline) === 'meters' ? 'numeric' : 'decimal'} value={props.distance}
           onChangeText={props.onDistance} disabled={props.busy} />
         <CardDivider />
         <Button label={t('activity.save')} trailingIcon="forward" busy={props.busy} disabled={!props.timezone || props.blocked}

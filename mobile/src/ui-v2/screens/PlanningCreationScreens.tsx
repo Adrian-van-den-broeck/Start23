@@ -8,6 +8,7 @@ import type { Discipline } from '../../api/types';
 import { useWorkoutSwipe, type WorkoutDecision } from '../../components/useWorkoutSwipe';
 import { addDays, isoDate, nextMonday } from '../../features/planning/planningDates';
 import { useLanguage } from '../../i18n/LanguageProvider';
+import { formatDistance } from '../../lib/distance';
 import { isValidIsoDateInput } from '../../lib/dateInput';
 import { WorkoutFacts } from '../components/WorkoutFacts';
 import { ChoiceRow } from '../primitives/ChoiceRow';
@@ -129,7 +130,7 @@ function SelectionSummary({ workout, focus = false }: { workout: SelectionWorkou
     <SportIndicator discipline={workout.discipline} size={focus ? 'focus' : 'row'} tone="primary">
       <Text variant="cardTitle" accessibilityRole="header">{workout.name}</Text>
     </SportIndicator>
-    <WorkoutFacts variant="focus" measures={{ durationMinutes: workout.durationMinutes, distanceMeters: workout.distanceMeters }} intensity={workout.intensity} />
+    <WorkoutFacts variant="focus" discipline={workout.discipline} measures={{ durationMinutes: workout.durationMinutes, distanceMeters: workout.distanceMeters }} intensity={workout.intensity} />
     {workout.description ? <Text tone="textMuted">{workout.description}</Text> : null}
   </View>;
 }
@@ -227,7 +228,7 @@ export function PlacementScreen({ model, mode, onMode, onPlace, onSubmit, onSele
   onPlace: (occurrenceId: string, date: string) => void;
   onSubmit: (mode: 'automatic' | 'manual') => void; onSelection: () => void;
 }) {
-  const { t, locale } = useLanguage();
+  const { t, locale, language } = useLanguage();
   // Same mechanical completion requirement as V1; server validates the layout.
   const manualComplete = model.placements.length === model.accepted.length;
   const placements = new Map(model.placements.map((placement) => [placement.occurrenceId, placement.date]));
@@ -256,7 +257,7 @@ export function PlacementScreen({ model, mode, onMode, onPlace, onSubmit, onSele
           <Text variant="cardTitle" accessibilityRole="header">{workout.name}</Text>
           <View style={styles.placementSport}>
             {workout.durationMinutes !== null && <Text variant="label">{t('common.durationMinutes', { minutes: workout.durationMinutes })}</Text>}
-            {workout.distanceMeters !== null && <Text variant="label">{t('detail.meters', { value: workout.distanceMeters })}</Text>}
+            {workout.distanceMeters !== null && <Text variant="label">{formatDistance(workout.distanceMeters, workout.discipline, language)}</Text>}
             <Text variant="supporting" tone="textMuted">{t(`detail.intensity.${workout.intensity}`)}</Text>
           </View>
           {workout.description ? <Text variant="supporting" tone="textMuted">{workout.description}</Text> : null}

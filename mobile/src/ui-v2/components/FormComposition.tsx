@@ -10,14 +10,17 @@ import { Text } from '../primitives/Text';
 import { colors, layout, space } from '../tokens';
 import { useLanguage } from '../../i18n/LanguageProvider';
 
-export function BrandedFormHeader({ caption, onBack, onSignOut, children, backLabel: backLabelProp }: {
+// `stepTitled` screens head every step with their own title, so V3 leaves out
+// the large caption that would otherwise repeat above it.
+export function BrandedFormHeader({ caption, onBack, onSignOut, children, backLabel: backLabelProp, stepTitled = false }: {
   caption: string; backLabel?: string; onBack?: () => void; onSignOut: () => Promise<void>; children?: ReactNode;
+  stepTitled?: boolean;
 }) {
   const { t } = useLanguage();
   const backLabel = backLabelProp ?? t('shell.week');
   const { width, fontScale } = useWindowDimensions();
   const stacked = width < 393 || fontScale > 1 || backLabel.length > 8;
-  if (studioPresentation) return <Masthead title={caption}
+  if (studioPresentation) return <Masthead title={stepTitled ? undefined : caption}
     leading={onBack ? <HeaderAction label={backLabel} onPress={onBack} /> : undefined}
     trailing={<View style={styles.actions}>{children}<Button label={t('onboarding.header.signOutShort')} accessibilityLabel={t('activity.signOut')} onPress={onSignOut} variant="tertiary" trailingIcon="logout" /></View>} />;
   const brand = <View style={styles.brand}><Text variant="screenTitle" tone="primary">WOMBO</Text><Text tone="textMuted">{caption}</Text></View>;

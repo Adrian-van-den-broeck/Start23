@@ -106,6 +106,22 @@ test('actual-start default is initialized at first Activity entry and retained o
   } finally { jest.useRealTimers(); }
 });
 
+test('an earlier workout defaults to its scheduled day in the confirmed timezone and keeps an edited start', async () => {
+  jest.useFakeTimers();
+  try {
+    // Just after midnight in Amsterdam, during the autumn offset change week.
+    jest.setSystemTime(new Date('2026-10-28T23:15:00Z'));
+    await loaded();
+    await act(() => flow.selectWorkout({ ...workout, scheduled_date: '2026-10-24' }));
+    expect(flow.startedAt).toBe('2026-10-23T22:15:00.000Z');
+    await act(() => flow.selectWorkout({ ...workout, scheduled_date: '2026-10-30' }));
+    expect(flow.startedAt).toBe('2026-10-28T23:15:00.000Z');
+    await act(() => flow.setStartedAt('2026-10-27T11:00:00Z'));
+    await act(() => flow.selectWorkout({ ...workout, scheduled_date: '2026-10-24' }));
+    expect(flow.startedAt).toBe('2026-10-27T11:00:00Z');
+  } finally { jest.useRealTimers(); }
+});
+
 test('ambiguous create retains key, form and unresolved attempt across navigation and explicit retry', async () => {
   const view = await loaded(); await act(() => { flow.setDuration('52'); flow.setDistance('10000'); });
   jest.mocked(api.createActivity).mockRejectedValueOnce(new Error('Safe ambiguous outcome'));
@@ -257,7 +273,8 @@ test.each([
   { duration: '0', distance: '', startedAt: '2026-10-06T12:00:00Z' },
   { duration: 'bad', distance: '', startedAt: '2026-10-06T12:00:00Z' },
   { duration: '', distance: '5000', startedAt: '2026-10-06T12:00:00Z' },
-  { duration: '45', distance: '1.5', startedAt: '2026-10-06T12:00:00Z' },
+  // Run distance is typed in kilometres; more than three decimals is not a whole metre.
+  { duration: '45', distance: '1.2345', startedAt: '2026-10-06T12:00:00Z' },
   { duration: '45', distance: '-1', startedAt: '2026-10-06T12:00:00Z' },
   { duration: '45', distance: '', startedAt: 'invalid' },
 ])('existing invalid create fields %j do not mutate or refresh', async fields => {

@@ -22,6 +22,8 @@ type DurationPickerProps = {
   error?: string;
   hint?: string;
   required?: boolean;
+  // Shown after the label like an optional text field, e.g. "(optioneel)".
+  optionalLabel?: string;
   // Defaults to optional fields only; turn off where a clear button would crowd a small cell.
   clearable?: boolean;
   // Wheels to show, largest first. Without hours, minutes may exceed 59 (e.g. swim times).
@@ -65,6 +67,7 @@ export function DurationPicker({
   error,
   hint,
   required = false,
+  optionalLabel,
   clearable = !required,
   units = ALL_UNITS,
   maxHours = 168,
@@ -86,6 +89,7 @@ export function DurationPicker({
       <PickerField
         label={label}
         required={required}
+        optionalLabel={optionalLabel}
         display={display}
         placeholder={t('onboarding.duration.placeholder')}
         spokenValue={display ?? t('onboarding.duration.notSetSpoken')}

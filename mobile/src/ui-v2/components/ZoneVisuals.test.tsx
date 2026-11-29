@@ -49,7 +49,7 @@ test('source, review state and versions are named instead of printed as API code
   const screen = await render(<ZoneProfileValues profile={profile} />);
   expect(screen.getByText('Veldtest · Gemeten in een veldtest · Door jou bevestigd')).toBeTruthy();
   expect(screen.getByText('Berekend met het zonemodel · Zonemodel 1.0')).toBeTruthy();
-  expect(screen.getByText('Model: Start23-regelset 1')).toBeTruthy();
+  expect(screen.getByText('Model: Wombo-regelset 1')).toBeTruthy();
   expect(screen.getByText('Bewijs: Rekenmodel zones 1 tot 5, versie 1.0')).toBeTruthy();
   expect(JSON.stringify(screen.toJSON())).not.toMatch(/field_test|measured_field|confirmed_by_athlete|model_derived|joren|start23-zone|rekenmodel-v/);
 });

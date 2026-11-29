@@ -24,6 +24,17 @@ test('review heading/state/warnings and independent edit controls are accessible
   await fireEvent.press(view.getByRole('button', { name: 'Back to Week' }));
   expect(actions.onApprove).not.toHaveBeenCalled(); expect(actions.onReject).not.toHaveBeenCalled();
 });
+test('catalog-fit review gives the proposed two-run total and offers alternatives', async () => {
+  const longerWeek = proposalReviewViewModel({ ...pendingPlan, total_duration_minutes: '240', workouts: [
+    { ...workout, duration_minutes: '90' },
+    { ...workout, id: 'longer-run', duration_minutes: '150' },
+  ] });
+  const view = await render(host(<ProposalReviewScreen {...task} {...actions} model={longerWeek} />));
+  expect(view.getByText('Total training time 240 min')).toBeTruthy();
+  expect(view.getByText(/Check the duration of each session and the total for the week/)).toBeTruthy();
+  expect(view.getAllByRole('button', { name: /^View alternatives/ })).toHaveLength(2);
+  expect(actions.onApprove).not.toHaveBeenCalled();
+});
 test('busy review disables Back, edit and both separated explicit decisions and exposes busy state', async () => {
   const view = await render(host(<ProposalReviewScreen {...task} {...actions} busy model={model} />));
   for (const button of view.getAllByRole('button')) expect(button).toBeDisabled();

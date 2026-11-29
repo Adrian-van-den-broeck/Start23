@@ -148,7 +148,7 @@ test('same-day siblings use complete summaries, preserve all source fields and h
   const sibling = within(view.getByTestId('week-session-sibling'));
   expect(sibling.getByText(second.name)).toBeTruthy();
   expect(sibling.getByText('30.5 min')).toBeTruthy();
-  expect(sibling.getByText('1200 m')).toBeTruthy();
+  expect(sibling.getByText(/^1[.,]2 km$/)).toBeTruthy();
   expect(sibling.getByText('Easy')).toBeTruthy();
   expect(sibling.getByText('Scheduled')).toBeTruthy();
   expect(sibling.getByText(model.sessions[1].summary.description!)).toBeTruthy();

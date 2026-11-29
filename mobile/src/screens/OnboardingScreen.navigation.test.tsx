@@ -346,13 +346,10 @@ describe('OnboardingScreen back navigation', () => {
 
     await fireEvent.press(previous(screen));
 
+    // The race form is shown once the options say a race goal is available.
     expect(
-      await screen.findByRole('radio', { name: 'Wedstrijd of evenement' }),
+      await screen.findByRole('button', { name: /^Type wedstrijd: / }),
     ).toBeTruthy();
-    expect(
-      screen.getByRole('radio', { name: 'Wedstrijd of evenement' }).props
-        .accessibilityState.disabled,
-    ).toBe(false);
     expect(getGoalPlanningOptions).toHaveBeenCalledTimes(1);
     expect(getGoalPlanningOptions).toHaveBeenCalledWith('athlete-token');
 

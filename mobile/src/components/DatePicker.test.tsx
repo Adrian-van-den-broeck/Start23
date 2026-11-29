@@ -20,7 +20,7 @@ describe('DatePicker', () => {
     expect(screen.getByRole('button', { name: 'Racedatum: 15 juni 2027' })).toBeTruthy();
     expect(screen.queryByRole('textbox')).toBeNull();
     await fireEvent.press(screen.getByRole('button', { name: /^Racedatum: / }));
-    await fireEvent.press(screen.getByRole('radio', { name: 'Dag 20' }));
+    await fireEvent.press(screen.getByRole('radio', { name: 'dag 20' }));
     await fireEvent.press(screen.getByRole('radio', { name: 'sep' }));
     await fireEvent.press(screen.getByRole('radio', { name: '2028' }));
     expect(onChange).not.toHaveBeenCalled();

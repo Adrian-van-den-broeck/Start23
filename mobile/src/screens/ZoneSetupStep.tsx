@@ -511,7 +511,9 @@ export function ZoneSetupStep({
                   ? option.kind === 'run_threshold_pace_seconds_per_km'
                     ? t('onboarding.paceFormat')
                     : t('onboarding.zoneSetup.known.canonicalHint')
-                  : undefined
+                  : option.kind === 'run_lthr_bpm'
+                    ? t('onboarding.zoneSetup.known.lthrHint')
+                    : undefined
               }
               inputMode={option.kind === 'run_threshold_pace_seconds_per_km' ? 'text' : 'decimal'}
               key={option.kind}

@@ -1,5 +1,6 @@
 import { Image, StyleSheet, View } from 'react-native';
 import { useLanguage } from '../i18n/LanguageProvider';
+import { formatDistance, formatDistanceSpoken } from '../lib/distance';
 import { Button } from '../ui-v2/primitives/Button';
 import { Icon } from '../ui-v2/primitives/Icon';
 import { Text } from '../ui-v2/primitives/Text';
@@ -12,7 +13,7 @@ export function SessionLead({ summary, heading, date, count, onOpen, headingTest
   summary: WorkoutSummaryViewModel; heading: string; date: string; count?: string; onOpen?: () => void;
   headingTestID?: string; statusInKicker?: boolean; showDescription?: boolean;
 }) {
-  const { t } = useLanguage();
+  const { t, language } = useLanguage();
   const { durationMinutes, distanceMeters } = summary.measures;
   return <View style={styles.lead}>
     <View style={[styles.cover, summary.discipline === 'run' && styles.trackCover]}>
@@ -34,7 +35,7 @@ export function SessionLead({ summary, heading, date, count, onOpen, headingTest
       <Text variant="display" accessibilityRole="header" tone="textInverse" testID={headingTestID}>{summary.name}</Text>
       <View style={styles.facts}>
         {durationMinutes !== null && <Text variant="numeric" tone="textInverse" accessibilityLabel={t('detail.minutesSpoken', { value: durationMinutes })}>{t('common.durationMinutes', { minutes: durationMinutes })}</Text>}
-        {distanceMeters !== null && <Text variant="numeric" tone="textInverse" accessibilityLabel={t('detail.metersSpoken', { value: distanceMeters })}>{t('detail.meters', { value: distanceMeters })}</Text>}
+        {distanceMeters !== null && <Text variant="numeric" tone="textInverse" accessibilityLabel={formatDistanceSpoken(distanceMeters, summary.discipline, language)}>{formatDistance(distanceMeters, summary.discipline, language)}</Text>}
         <Text variant="label" style={styles.soft}>{t(`detail.intensity.${summary.intensity}`)}</Text>
       </View>
       {statusInKicker ? null : <Text variant="caption" style={styles.soft}>{t(`detail.status.${summary.status}`)}</Text>}

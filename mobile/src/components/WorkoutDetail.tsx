@@ -4,6 +4,7 @@ import type { PlannedWorkout, WorkoutSegment } from '../api/types';
 import { translate } from '../i18n/runtime';
 import { colors, radius, spacing } from '../theme/tokens';
 import { MotionPressable as Pressable } from './MotionPressable';
+import { formatDistance } from '../lib/distance';
 
 function segmentTarget(segment: WorkoutSegment): string {
   if (segment.zone_target !== null) return translate('detail.zone', { value: segment.zone_target });
@@ -36,7 +37,7 @@ export function WorkoutDetail({ workout, onClose }: {
             <Text style={styles.meta}>
               {workout.duration_minutes !== null
                 ? `${Number(workout.duration_minutes)} min`
-                : translate('planning.distanceBased', { distance: String(workout.distance_meters) })}
+                : translate('planning.distanceBased', { distance: formatDistance(workout.distance_meters ?? 0, workout.discipline) })}
               {' · '}RPE {workout.expected_rpe_min}
               {workout.expected_rpe_max === workout.expected_rpe_min
                 ? '' : `–${workout.expected_rpe_max}`}
@@ -49,7 +50,7 @@ export function WorkoutDetail({ workout, onClose }: {
                   {segment.duration_minutes !== null
                     ? `${Number(segment.duration_minutes)} min`
                     : segment.distance_meters !== null
-                      ? `${segment.distance_meters} m`
+                      ? formatDistance(segment.distance_meters, workout.discipline)
                       : ''}
                   {' · '}{segmentTarget(segment)}
                   {segment.is_swim_technique ? ` · ${translate('planning.detail.technique')}` : ''}

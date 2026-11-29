@@ -71,7 +71,7 @@ async function pickDate(
   year: number,
 ) {
   await fireEvent.press(screen.getByRole('button', { name: field }));
-  await fireEvent.press(screen.getByRole('radio', { name: `Dag ${day}` }));
+  await fireEvent.press(screen.getByRole('radio', { name: `dag ${day}` }));
   await fireEvent.press(screen.getByRole('radio', { name: month }));
   await fireEvent.press(screen.getByRole('radio', { name: String(year) }));
   await fireEvent.press(screen.getByRole('button', { name: 'Klaar' }));
@@ -265,13 +265,10 @@ describe('onboarding components', () => {
         saving={false}
       />,
     );
-    await fireEvent.press(
-      screen.getByRole('radio', { name: /Wedstrijd of evenement/ }),
-    );
     await chooseRaceType(screen, 'Lopen');
     await fireEvent.changeText(screen.getByLabelText('Naam van de race'), '10K');
     await pickDate(screen, /^Racedatum: /, 15, 'jun', raceYear);
-    await fireEvent.changeText(screen.getByLabelText('Afstand, meter'), '10000');
+    await fireEvent.changeText(screen.getByLabelText('Afstand, km'), '10');
     await fireEvent.press(screen.getByRole('button', { name: 'Totale richttijd: nog niet ingesteld' }));
     await fireEvent.press(screen.getByRole('radio', { name: '1 uur' }));
     await fireEvent.press(screen.getByRole('button', { name: 'Klaar' }));
@@ -291,11 +288,10 @@ describe('onboarding components', () => {
     const screen = await render(
       <GoalStep goal={null} onSave={onSave} options={goalOptions} saving={false} />,
     );
-    await fireEvent.press(screen.getByRole('radio', { name: /Wedstrijd of evenement/ }));
     await chooseRaceType(screen, 'Lopen');
     await fireEvent.changeText(screen.getByLabelText('Naam van de race'), '10K');
     await pickDate(screen, /^Racedatum: /, 15, 'jun', raceYear);
-    await fireEvent.changeText(screen.getByLabelText('Afstand, meter'), '10000');
+    await fireEvent.changeText(screen.getByLabelText('Afstand, km'), '10');
     await fireEvent.press(screen.getByRole('radio', { name: 'Richttempo (min/km)' }));
     await fireEvent.changeText(screen.getByLabelText('Richttempo'), '5:00');
     await fireEvent.press(screen.getByRole('button', { name: 'A-doel opslaan' }));
@@ -337,9 +333,9 @@ describe('onboarding components', () => {
     );
 
     expect(screen.getByLabelText('Totale richttijd: 03:45:30')).toBeTruthy();
-    expect(screen.getByLabelText('Richttijd onderdeel: 00:30:03')).toBeTruthy();
-    expect(screen.getByLabelText('Richttijd onderdeel: 02:00:07')).toBeTruthy();
-    expect(screen.getByLabelText('Richttijd onderdeel: 01:00:01')).toBeTruthy();
+    expect(screen.getByLabelText('Richttijd onderdeel (optioneel): 00:30:03')).toBeTruthy();
+    expect(screen.getByLabelText('Richttijd onderdeel (optioneel): 02:00:07')).toBeTruthy();
+    expect(screen.getByLabelText('Richttijd onderdeel (optioneel): 01:00:01')).toBeTruthy();
 
     await fireEvent.press(screen.getByRole('button', { name: 'A-doel opslaan' }));
 
@@ -351,6 +347,33 @@ describe('onboarding components', () => {
         run_target_time_seconds: 3601,
       }),
     );
+  });
+
+  test('race type starts unset and one missing field is reported once', async () => {
+    const onSave = jest.fn(async () => undefined);
+    const screen = await render(
+      <GoalStep goal={null} onSave={onSave} options={goalOptions} saving={false} />,
+    );
+
+    expect(screen.getByRole('button', { name: 'Type wedstrijd: Kies een type wedstrijd' })).toBeTruthy();
+    expect(screen.queryByText(/Komt later/)).toBeNull();
+    // Leg fields follow the race type, so none show before one is chosen.
+    expect(screen.queryByLabelText(/^Afstand, /)).toBeNull();
+    expect(screen.queryByText(/zwemonderdeel/)).toBeNull();
+
+    await fireEvent.press(screen.getByRole('button', { name: 'A-doel opslaan' }));
+    expect(screen.getByText('Type wedstrijd is verplicht.')).toBeTruthy();
+
+    await chooseRaceType(screen, 'Lopen');
+    await fireEvent.changeText(screen.getByLabelText('Naam van de race'), '10K');
+    await pickDate(screen, /^Racedatum: /, 15, 'jun', raceYear);
+    await fireEvent.changeText(screen.getByLabelText('Afstand, km'), '10');
+    await fireEvent.press(screen.getByRole('button', { name: 'A-doel opslaan' }));
+
+    expect(onSave).not.toHaveBeenCalled();
+    expect(screen.getByText('Totale richttijd is verplicht.')).toBeTruthy();
+    expect(screen.queryByText('Verplicht.')).toBeNull();
+    expect(screen.queryByText(/Vul de gemarkeerde verplichte velden in/)).toBeNull();
   });
 
   test.each([
@@ -370,9 +393,6 @@ describe('onboarding components', () => {
           options={goalOptions}
           saving={false}
         />,
-      );
-      await fireEvent.press(
-        screen.getByRole('radio', { name: /Wedstrijd of evenement/ }),
       );
       await chooseRaceType(screen, raceLabel);
       await fireEvent.changeText(
@@ -401,9 +421,10 @@ describe('onboarding components', () => {
       await fireEvent.press(screen.getByRole('button', { name: 'Totale richttijd: nog niet ingesteld' }));
       await fireEvent.press(screen.getByRole('radio', { name: '3 uur' }));
       await fireEvent.press(screen.getByRole('button', { name: 'Klaar' }));
-      const distanceFields = screen.getAllByLabelText('Afstand, meter');
+      // Swim distance is typed in metres, bike and run distance in kilometres.
+      const distanceFields = screen.getAllByLabelText(/^Afstand, (meter|km)$/);
       for (const field of distanceFields) {
-        await fireEvent.changeText(field, '1000');
+        await fireEvent.changeText(field, String(field.props.accessibilityLabel).endsWith('km') ? '1' : '1000');
       }
       await fireEvent.press(
         screen.getByRole('button', { name: 'A-doel opslaan' }),
@@ -435,7 +456,18 @@ describe('onboarding components', () => {
       status: 'pending',
       proposal_id: 'proposal-id',
       base_zone_profile_id: null,
-      metric_profiles: [],
+      metric_profiles: [{
+        metric_kind: 'run_lthr_bpm',
+        source_value: '172',
+        is_primary: true,
+        boundary_source: 'model_derived',
+        zone_model_version: 'phase-13-joren-ruleset-1',
+        boundaries: [
+          { zone_number: 1, lower_value: null, upper_value: '140' },
+          { zone_number: 2, lower_value: '141', upper_value: '155' },
+        ],
+      }],
+      boundaries: [],
       metric: { metric_kind: 'run_lthr_bpm', value: '172' },
       zone_model_version: 'phase-13-joren-ruleset-1',
     } as unknown as ZoneProfile;
@@ -457,6 +489,11 @@ describe('onboarding components', () => {
     );
 
     expect(screen.getByText('0/1 disciplines')).toBeTruthy();
+    // The decision shows the calculated ranges, named in the athlete's language.
+    expect(screen.getByText('Zonevoorstel voor hardlopen')).toBeTruthy();
+    expect(screen.getByText('Z1')).toBeTruthy();
+    expect(screen.getByText('141 bpm – 155 bpm')).toBeTruthy();
+    expect(screen.queryByText(/run_lthr_bpm|phase-13/)).toBeNull();
     await fireEvent.press(screen.getByRole('button', { name: 'Zones bevestigen' }));
     expect(onApproveZone).toHaveBeenCalledWith('proposal-id', null);
   });
@@ -488,10 +525,9 @@ describe('onboarding components in English', () => {
     );
 
     expect(await screen.findByText('Choose your training goal')).toBeTruthy();
-    // The race option label comes from the server and is shown as delivered.
-    await fireEvent.press(screen.getByRole('radio', { name: 'Wedstrijd of evenement' }));
-    expect(screen.getByText('Wedstrijd of evenement · Available')).toBeTruthy();
-    expect(screen.getByText('Race type')).toBeTruthy();
+    // Personal goals cannot be saved yet, so no choice card is shown for them.
+    expect(screen.queryByText(/Coming later/)).toBeNull();
+    expect(screen.getByText('Race type *')).toBeTruthy();
     await chooseRaceType(screen, 'Triathlon', /^Race type: /);
     expect(screen.getByRole('button', { name: 'Race type: Triathlon' })).toBeTruthy();
     expect(screen.getByLabelText('Specific focus (optional)')).toBeTruthy();

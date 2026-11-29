@@ -31,6 +31,8 @@ import type {
   GoalPlanningOption,
   OnboardingState,
   OnboardingStep,
+  ZoneMetricKind,
+  ZoneProfile,
 } from '../api/types';
 import { GoalStep } from '../ui-v2/screens/GoalForm';
 export { GoalStep } from '../ui-v2/screens/GoalForm';
@@ -46,6 +48,7 @@ import { Notice } from '../ui-v2/primitives/Notice';
 import { SelectField } from '../ui-v2/primitives/SelectField';
 import { Text } from '../ui-v2/primitives/Text';
 import { StepNav } from '../ui-v3/onboarding/StepNav';
+import { ZoneTable, zoneMetricLabels } from '../ui-v2/components/ZoneVisuals';
 import {
   resolveDeviceTimezone,
 } from '../lib/onboardingForms';
@@ -74,7 +77,7 @@ type OnboardingScreenProps = {
   active?: boolean;
   takeOnboardingSnapshot?: () => OnboardingState | undefined;
   onOpenCalibration: () => void;
-  onOpenPlanning: () => void;
+  onOpenPlanning: (completed: OnboardingState) => void;
   onSignOut: () => Promise<void>;
 };
 
@@ -149,7 +152,7 @@ export function TimezoneStep({ profile, saving, onSave }: TimezoneStepProps) {
     >
       {detected ? (
         <View style={styles.detected}>
-          <Text variant="caption" tone="textMuted">{t('onboarding.timezone.detectedHint')}</Text>
+          <Text variant="label">{t('onboarding.timezone.detectedHint')}</Text>
           <ChoiceRow
             accessibilityLabel={t('onboarding.timezone.detected', { timezone: detected })}
             label={detected}
@@ -237,7 +240,15 @@ export function HistoryStep({ state, saving, onSave }: HistoryStepProps) {
   );
 }
 
+// Lower-case discipline names that read inside a sentence ("voor hardlopen").
+const zoneDisciplineLabels: Record<Discipline, TranslationKey> = {
+  swim: 'onboarding.zoneSetup.discipline.swim',
+  bike: 'onboarding.zoneSetup.discipline.bike',
+  run: 'onboarding.zoneSetup.discipline.run',
+};
+
 type ZoneProposalProps = {
+  zone: ZoneProfile;
   title: string;
   text: string;
   approveLabel: string;
@@ -247,8 +258,19 @@ type ZoneProposalProps = {
   onReject: () => void;
 };
 
-// A calculated zone proposal that waits for the athlete's own decision.
-function ZoneProposal({ title, text, approveLabel, rejectLabel, disabled, onApprove, onReject }: ZoneProposalProps) {
+function isZoneMetricKind(kind: string | undefined): kind is ZoneMetricKind {
+  return kind !== undefined && kind in zoneMetricLabels;
+}
+
+// A calculated zone proposal that waits for the athlete's own decision. The
+// ranges are shown exactly as the server calculated them, so the athlete sees
+// what they confirm or reject.
+function ZoneProposal({ zone, title, text, approveLabel, rejectLabel, disabled, onApprove, onReject }: ZoneProposalProps) {
+  const { t } = useLanguage();
+  const fallbackKind = isZoneMetricKind(zone.metric?.metric_kind) ? zone.metric.metric_kind : undefined;
+  // Older snapshots may lack either list; show what is there and invent nothing.
+  const metricProfiles = zone.metric_profiles ?? [];
+  const boundaries = zone.boundaries ?? [];
   return (
     <View style={styles.proposal}>
       <View style={styles.proposalFact}>
@@ -258,6 +280,17 @@ function ZoneProposal({ title, text, approveLabel, rejectLabel, disabled, onAppr
           <Text variant="supporting" tone="primary">{text}</Text>
         </View>
       </View>
+      {metricProfiles.length > 0 ? metricProfiles.map((metric) => (
+        <View key={metric.metric_kind} style={styles.proposalZones}>
+          <Text variant="caption" tone="textMuted">{t(zoneMetricLabels[metric.metric_kind])}</Text>
+          <ZoneTable boundaries={metric.boundaries} metricKind={metric.metric_kind} />
+        </View>
+      )) : boundaries.length > 0 ? (
+        <View style={styles.proposalZones}>
+          {fallbackKind ? <Text variant="caption" tone="textMuted">{t(zoneMetricLabels[fallbackKind])}</Text> : null}
+          <ZoneTable boundaries={boundaries} metricKind={fallbackKind} />
+        </View>
+      ) : null}
       <Button disabled={disabled} label={approveLabel} onPress={onApprove} trailingIcon="forward" />
       <Button disabled={disabled} label={rejectLabel} onPress={onReject} variant="outline" />
     </View>
@@ -336,13 +369,9 @@ export function ReviewStep({
           }
           onReject={() => void onRejectZone(zone.proposal_id!)}
           rejectLabel={t('onboarding.review.rejectZones')}
-          text={t('onboarding.review.zoneProposalText', {
-            subject: zone.metric_profiles.length > 1
-              ? t('onboarding.review.metricRepresentations', { count: zone.metric_profiles.length })
-              : zone.metric?.metric_kind ?? t('onboarding.review.calculatedZones'),
-            version: zone.zone_model_version ?? '',
-          })}
-          title={t('onboarding.review.zoneProposal', { discipline: zone.discipline })}
+          text={t('onboarding.review.zoneProposalText')}
+          title={t('onboarding.review.zoneProposal', { discipline: t(zoneDisciplineLabels[zone.discipline]) })}
+          zone={zone}
         />
       ))}
       <Notice title={t('onboarding.review.controlTitle')}>
@@ -410,7 +439,7 @@ export function OnboardingScreen({
 
   const apply = useCallback(({ next, nextGoalOptions, nextPhysiologyProfile }: Awaited<ReturnType<typeof load>>) => {
     if (next.current_step === 'completed') {
-      onOpenPlanning();
+      onOpenPlanning(next);
       return;
     }
     setState(next);
@@ -499,8 +528,8 @@ export function OnboardingScreen({
     setSaving(true);
     setError(null);
     try {
-      await completeOnboarding(accessToken, expectedRevision);
-      onOpenPlanning();
+      const result = await completeOnboarding(accessToken, expectedRevision);
+      onOpenPlanning(result.onboarding);
     } catch (caught) {
       setError(
         caught instanceof Error
@@ -660,7 +689,7 @@ export function OnboardingScreen({
     <SafeAreaView edges={['top', 'bottom']} style={styles.safeArea}>
       <View style={styles.keyboard}>
         <FormScrollView contentContainerStyle={styles.scrollContent} ref={scroll} showsVerticalScrollIndicator={false} style={styles.scroll}>
-          <BrandedFormHeader caption={t('onboarding.headerCaption')} onSignOut={onSignOut}>
+          <BrandedFormHeader caption={t('onboarding.headerCaption')} onSignOut={onSignOut} stepTitled>
             {state.discipline_setups.some((setup) => setup.protocol_id) ? <Button label={t('onboarding.openCalibration')} variant="secondary" onPress={onOpenCalibration} /> : null}
           </BrandedFormHeader>
           {state.upgrade_required ? <Notice title={t('onboarding.upgrade.title')}>{t('onboarding.upgrade.text', {
@@ -819,7 +848,7 @@ export function OnboardingScreen({
                 )
                 .map((zone) => (
                   <ZoneProposal
-                    approveLabel={t('onboarding.zones.approve', { discipline: zone.discipline })}
+                    approveLabel={t('onboarding.zones.approve', { discipline: t(zoneDisciplineLabels[zone.discipline]) })}
                     disabled={saving}
                     key={zone.id}
                     onApprove={() =>
@@ -836,9 +865,10 @@ export function OnboardingScreen({
                         rejectZoneProposal(accessToken, zone.proposal_id!),
                       )
                     }
-                    rejectLabel={t('onboarding.zones.reject', { discipline: zone.discipline })}
+                    rejectLabel={t('onboarding.zones.reject', { discipline: t(zoneDisciplineLabels[zone.discipline]) })}
                     text={t('onboarding.zones.pendingText')}
-                    title={t('onboarding.zones.pendingTitle', { discipline: zone.discipline })}
+                    title={t('onboarding.zones.pendingTitle', { discipline: t(zoneDisciplineLabels[zone.discipline]) })}
+                    zone={zone}
                   />
                 ))}
             </>
@@ -934,6 +964,9 @@ const styles = StyleSheet.create({
   },
   proposalCopy: {
     flex: 1,
+    gap: space[4],
+  },
+  proposalZones: {
     gap: space[4],
   },
 });

@@ -60,7 +60,7 @@ test('warning review retains complete source summary and every supplied warning 
   ]));
   await act(() => language.setPreference('en'));
   expect(view.getByText('Full supplied workout name')).toBeTruthy();
-  expect(view.getByText('30.5 min')).toBeTruthy(); expect(view.getByText('1200 m')).toBeTruthy();
+  expect(view.getByText('30.5 min')).toBeTruthy(); expect(view.getByText(/^1[.,]2 km$/)).toBeTruthy();
   expect(view.getByText('Current date: Wednesday, 7 October 2026')).toBeTruthy();
   expect(view.getByText('New date: Saturday, 10 October 2026')).toBeTruthy();
   expect(view.getByText('First exact warning')).toBeTruthy(); expect(view.getByText('Second exact warning')).toBeTruthy();

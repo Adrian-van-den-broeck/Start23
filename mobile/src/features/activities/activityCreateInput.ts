@@ -1,6 +1,7 @@
 import type { createActivity } from '../../api/client';
 import type { Discipline, PlannedExternalActivity, PlannedWorkout } from '../../api/types';
 import { translate } from '../../i18n/runtime';
+import { distanceUnit, parseDistanceInput } from '../../lib/distance';
 
 export function newIdempotencyKey(): string {
   return 'xxxxxxxx-xxxx-4xxx-yxxx-xxxxxxxxxxxx'.replace(/[xy]/g, (value) => {
@@ -18,7 +19,8 @@ export function activityCreateInput({ discipline, duration, distance, startedAt,
     throw new Error(translate('activities.timezoneMissing'));
   }
   const numericDuration = duration.trim() === '' ? null : Number(duration);
-  const numericDistance = distance ? Number(distance) : undefined;
+  // Swim distance is typed in metres, bike and run distance in kilometres.
+  const numericDistance = distance.trim() === '' ? undefined : parseDistanceInput(distance, discipline);
   if (
     numericDuration === null
       ? discipline !== 'swim' || numericDistance === undefined
@@ -26,11 +28,10 @@ export function activityCreateInput({ discipline, duration, distance, startedAt,
   ) {
     throw new Error(translate('activityText.invalidDuration'));
   }
-  if (
-    numericDistance !== undefined &&
-    (!Number.isInteger(numericDistance) || numericDistance <= 0)
-  ) {
-    throw new Error(translate('activityText.invalidDistance'));
+  if (numericDistance === null) {
+    throw new Error(translate(
+      distanceUnit(discipline) === 'meters' ? 'activityText.invalidDistance' : 'activityText.invalidDistanceKilometers',
+    ));
   }
   if (Number.isNaN(new Date(startedAt).getTime())) {
     throw new Error(translate('activityText.invalidStartedAt'));

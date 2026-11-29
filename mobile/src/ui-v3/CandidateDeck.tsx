@@ -5,6 +5,7 @@ import Animated, { cancelAnimation, Easing, type SharedValue, useAnimatedStyle, 
 import { scheduleOnRN } from 'react-native-worklets';
 import type { WorkoutDecision } from '../components/useWorkoutSwipe';
 import { useLanguage } from '../i18n/LanguageProvider';
+import { formatDistance, formatDistanceSpoken } from '../lib/distance';
 import { useMotionPolicy } from '../ui-v2/motion/useMotionPolicy';
 import { Button } from '../ui-v2/primitives/Button';
 import { Icon } from '../ui-v2/primitives/Icon';
@@ -199,7 +200,7 @@ function Fade() {
 }
 
 function CandidateFace({ workout, x }: { workout: SelectionWorkout; x: SharedValue<number> }) {
-  const { t } = useLanguage();
+  const { t, language } = useLanguage();
   // The choose stamp takes the sport label's corner, so the label steps aside for it.
   const labelStyle = useAnimatedStyle(() => ({ opacity: 1 - ramp(x.value, 6, 30) }));
   const { discipline, durationMinutes, distanceMeters } = workout;
@@ -221,7 +222,7 @@ function CandidateFace({ workout, x }: { workout: SelectionWorkout; x: SharedVal
         {durationMinutes !== null && <Text variant="numeric" tone="textInverse"
           accessibilityLabel={t('detail.minutesSpoken', { value: durationMinutes })}>{t('common.durationMinutes', { minutes: durationMinutes })}</Text>}
         {distanceMeters !== null && <Text variant="numeric" tone="textInverse"
-          accessibilityLabel={t('detail.metersSpoken', { value: distanceMeters })}>{t('detail.meters', { value: distanceMeters })}</Text>}
+          accessibilityLabel={formatDistanceSpoken(distanceMeters, discipline, language)}>{formatDistance(distanceMeters, discipline, language)}</Text>}
         <View style={styles.intensity}>
           <Icon name="intensity" size={20} color={palette.primarySoft} />
           <Text variant="label" style={styles.soft}>{t(`detail.intensity.${workout.intensity}`)}</Text>

@@ -6,6 +6,7 @@ import { AccessibilityInfo, Animated, Text, View } from 'react-native';
 import type { PropsWithChildren } from 'react';
 import * as SecureStore from 'expo-secure-store';
 import * as api from '../api/client';
+import type { AthletePhysiologyProfile, OnboardingState, PlannedWorkout } from '../api/types';
 import { LanguageProvider } from '../i18n/LanguageProvider';
 import { UiVersionProvider } from '../ui/UiVersionProvider';
 import * as detailBoundary from '../ui/WorkoutDetailBoundary';
@@ -28,7 +29,7 @@ import IndexRoute from '../../app/index';
 jest.mock('expo-secure-store', () => ({ getItemAsync: jest.fn(), setItemAsync: jest.fn(), deleteItemAsync: jest.fn() }));
 jest.mock('../api/client', () => ({
   listActivities: jest.fn(), listPlannedExternalActivities: jest.fn(), createActivity: jest.fn(), submitActivityRpeWithRefresh: jest.fn(), confirmActivityMatch: jest.fn(), approvePlanProposal: jest.fn(), createSwipeWeekDraft: jest.fn(), editPendingWorkout: jest.fn(),
-  getCalendar: jest.fn(), getOnboarding: jest.fn(), getPhysiologyProfile: jest.fn(), getGoalPlanningOptions: jest.fn(), getPendingWorkoutAlternatives: jest.fn(), getSwipeWeekDraft: jest.fn(),
+  completeOnboarding: jest.fn(), getCalendar: jest.fn(), getOnboarding: jest.fn(), getPhysiologyProfile: jest.fn(), getGoalPlanningOptions: jest.fn(), getPendingWorkoutAlternatives: jest.fn(), getSwipeWeekDraft: jest.fn(),
   getWeeklyPlan: jest.fn(), markGoalAchieved: jest.fn(), movePlannedWorkout: jest.fn(), placeSwipeWeekWorkout: jest.fn(),
   rejectPlanProposal: jest.fn(), submitSwipeWeekDraft: jest.fn(), transitionSwipeWeekDraft: jest.fn(), validatePlanLayout: jest.fn(),
 }));
@@ -151,6 +152,30 @@ test('signed-in startup opens the first onboarding form with one status read', a
   expect(api.getGoalPlanningOptions).not.toHaveBeenCalled();
 });
 
+test('completing onboarding opens Week once without bouncing back to onboarding', async () => {
+  const review = {
+    ...onboarding, ...activityOnboarding, current_step: 'review',
+    completed_steps: ['profile', 'heart_rate_monitor', 'timezone', 'history', 'goal', 'zones'],
+    can_complete: true, onboarding_revision: 4, zones: [], required_disciplines: [], training_history: [],
+    discipline_setups: [], upgrade_required: false, missing_upgrade_steps: [],
+  } as unknown as OnboardingState;
+  jest.mocked(api.getOnboarding).mockResolvedValue(review);
+  jest.mocked(api.getPhysiologyProfile).mockResolvedValue({ date_of_birth: '1990-01-01', resting_heart_rate_bpm: 50 } as AthletePhysiologyProfile);
+  jest.mocked(api.completeOnboarding).mockImplementation(async () => {
+    jest.mocked(api.getOnboarding).mockResolvedValue({ ...review, current_step: 'completed' });
+    return { onboarding: { ...review, current_step: 'completed' }, initial_plan_request_id: 'request-1', initial_plan_request_status: 'pending' };
+  });
+  const view = await renderRouter({ ...routes, index: IndexRoute, '(authenticated)/onboarding': OnboardingRoute }, { initialUrl: '/' });
+  await fireEvent.press(await view.findByRole('button', { name: 'Finish onboarding' }));
+  await view.findByText('Approved');
+  expect(api.completeOnboarding).toHaveBeenCalledWith('token-a', 4);
+  // The stale gate used to redirect Week back to onboarding, which reloaded,
+  // saw completion and replaced to Week again while the navigator remounted.
+  expect(api.getOnboarding).toHaveBeenCalledTimes(1);
+  expect(api.getPhysiologyProfile).toHaveBeenCalledTimes(1);
+  expect(view.queryByRole('button', { name: 'Finish onboarding' })).toBeNull();
+}, 15_000);
+
 test('Slice 5B real create pending reminder return and feedback retain one owner and exact identity across roots', async () => {
   let activities: typeof pendingActivity[] = [];
   jest.mocked(api.listActivities).mockImplementation(async (_token, pending) => pending ? activities.filter(activity => activity.processing_state === 'awaiting_rpe') : activities);
@@ -163,7 +188,7 @@ test('Slice 5B real create pending reminder return and feedback retain one owner
   const planningOwner = flow.setWeekStart, calendarOwner = calendar.loadCalendarRange, activityOwner = activityFlow.ensureActivitiesLoaded;
   await fireEvent.press(view.getByRole('tab', { name: 'Activities' })); await view.findByText('No activities recorded yet.');
   await fireEvent.press(view.getByRole('button', { name: 'Add activity' }));
-  await fireEvent.changeText(view.getByLabelText('Distance (metres, optional)'), '5000');
+  await fireEvent.changeText(view.getByLabelText('Distance (km, optional)'), '5');
   await fireEvent.press(view.getByRole('button', { name: 'Save activity' })); await view.findByText('Activity feedback');
   await fireEvent.changeText(view.getByLabelText('Average heart rate (bpm)'), '151');
   const reads = jest.mocked(api.listActivities).mock.calls.filter(call => !call[1]).length;
@@ -292,6 +317,32 @@ test('Slice 5A shared authoritative refresh updates the one shell reminder after
   expect(api.submitActivityRpeWithRefresh).toHaveBeenCalledTimes(1); expect(jest.mocked(api.listActivities).mock.calls.filter(call => !call[1])).toHaveLength(2);
 });
 
+test('linked feedback refreshes Week progress and previously loaded Calendar without restarting', async () => {
+  const linked = { ...pendingActivity, planned_workout_id: workout.id };
+  const second = { ...workout, id: 'second-run' };
+  const completed = { ...workout, status: 'completed' as const };
+  let rows: PlannedWorkout[] = [workout, second];
+  jest.mocked(api.getWeeklyPlan).mockImplementation(async () => ({ ...activePlan, workouts: rows }));
+  jest.mocked(api.getCalendar).mockImplementation(async (_token, from, to) => ({ from_date: from, to_date: to, workouts: rows, rest_days: [] }));
+  jest.mocked(api.listActivities).mockImplementation(async () => rows[0] === workout ? [linked] : []);
+  jest.mocked(api.submitActivityRpeWithRefresh).mockImplementation(async () => {
+    rows = [completed, second];
+    return { ...linked, rpe: 4, processing_state: 'complete' };
+  });
+  const view = await renderRouter(routes, { initialUrl: '/planning' });
+  expect((await view.findByTestId('week-strip')).props.accessibilityHint).toBe('0 of 2 planned workouts completed');
+  await fireEvent.press(view.getByRole('tab', { name: 'Calendar' }));
+  await waitFor(() => expect(calendar.calendarWorkouts).toEqual([workout, second]));
+  await fireEvent.press(view.getByRole('tab', { name: 'Activities' }));
+  await waitFor(() => expect(activityFlow.activities).toEqual([linked]));
+  await act(() => activityFlow.saveRpe(linked.id, 4));
+  await fireEvent.press(view.getByRole('tab', { name: 'Week' }));
+  await waitFor(() => expect(view.getByTestId('week-strip').props.accessibilityHint).toBe('1 of 2 planned workouts completed'));
+  expect(api.getWeeklyPlan).toHaveBeenLastCalledWith('token-a', activePlan.id, activePlan.active_revision);
+  await fireEvent.press(view.getByRole('tab', { name: 'Calendar' }));
+  await waitFor(() => expect(calendar.calendarWorkouts).toEqual([completed, second]));
+});
+
 test('real JS tabs keep one owner, one restore and loaded Calendar context across roots', async () => {
   const view = await renderRouter(routes, { initialUrl: '/planning' });
   await view.findByText('Approved');
@@ -327,9 +378,12 @@ test.each(['/planning', '/calendar', '/activities'])('incomplete/version-resume 
 });
 
 test('failed readiness stays closed and retries without starting an owner', async () => {
-  jest.mocked(api.getOnboarding).mockRejectedValueOnce(new Error('safe test failure'));
+  const requestId = '577978ef-fa45-4400-ad30-9235a7274d45';
+  jest.mocked(api.getOnboarding).mockRejectedValueOnce(Object.assign(new Error('safe test failure'), { requestId }));
   const view = await renderRouter(routes, { initialUrl: '/calendar' });
   await view.findByText('Could not load your training space');
+  expect(view.getByText(new RegExp(`Support reference ${requestId}`))).toBeTruthy();
+  expect(api.getOnboarding).toHaveBeenCalledWith('token-a', { initialReadiness: true });
   expect(api.getWeeklyPlan).not.toHaveBeenCalled();
   await fireEvent.press(view.getByRole('button', { name: 'Try again' }));
   await view.findByText('Training calendar');

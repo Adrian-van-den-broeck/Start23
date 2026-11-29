@@ -106,7 +106,7 @@ describe('ZoneSetupStep', () => {
       screen.getByRole('radio', { name: /Rustig kalibreren/ }),
     );
     expect(
-      screen.getByText(/berekent daaruit een drempel en vijf zones/),
+      screen.getByText(/bepaalt je drempel en vijf zones/),
     ).toBeTruthy();
     await fireEvent.press(
       screen.getByRole('button', { name: 'Week-1-kalibratie kiezen' }),
@@ -122,7 +122,7 @@ describe('ZoneSetupStep', () => {
 
   test.each([
     // The unit sits inside the field, so the field name carries it too.
-    ['run', 'LTHR, bpm', '171', 'run_lthr_bpm', 'heart_rate'],
+    ['run', 'Drempelhartslag lopen (LTHR), bpm', '171', 'run_lthr_bpm', 'heart_rate'],
     ['bike', 'FTP, watt', '245', 'bike_ftp_watts', 'power'],
     ['swim', 'CSS, sec/100 m', '105', 'swim_css_seconds_per_100m', 'pace'],
   ] as const)(
@@ -154,6 +154,8 @@ describe('ZoneSetupStep', () => {
       expect(
         screen.getByLabelText(fieldLabel).props['aria-invalid'],
       ).toBe(true);
+      // Athletes rarely know the term LTHR, so the run field explains it.
+      expect(screen.queryByText(/LTHR is je lactaatdrempelhartslag/) !== null).toBe(discipline === 'run');
 
       await fireEvent.changeText(screen.getByLabelText(fieldLabel), value);
       await fireEvent.press(

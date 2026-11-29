@@ -27,7 +27,7 @@ import { usePendingWorkoutActions } from './usePendingWorkoutActions';
 export type PlanningView = 'plan' | 'deck' | 'calendar';
 
 // Called once by PlanningFlowProvider; presentations consume its context.
-export function usePlanningController(accessToken: string, initialOnboarding?: OnboardingState) {
+export function usePlanningController(accessToken: string, initialOnboarding?: OnboardingState, planningActivityVersion = 0) {
   const initialOnboardingRef = useRef({ accessToken, state: initialOnboarding });
   const [view, setView] = useState<PlanningView>('plan');
   const [weekStart, setWeekStart] = useState(nextMonday);
@@ -167,18 +167,22 @@ export function usePlanningController(accessToken: string, initialOnboarding?: O
   const activeId = plan?.id;
   const activeRevision = plan?.active_revision;
   const isActive = plan?.revision_state === 'active';
+  const lastReadActivityVersion = useRef(planningActivityVersion);
   useEffect(() => {
-    if (!activeId || !activeRevision || isActive) {
+    if (!activeId || !activeRevision || (isActive && lastReadActivityVersion.current === planningActivityVersion)) {
       setActiveReadState('ready');
       return;
     }
     let mounted = true;
-    setActiveReadState('loading');
+    if (!isActive) setActiveReadState('loading');
     getWeeklyPlan(accessToken, activeId, activeRevision)
       .then((snapshot) => {
         if (!mounted) return;
         if (snapshot.id === activeId && snapshot.revision === activeRevision &&
           snapshot.revision_state === 'active') {
+          lastReadActivityVersion.current = planningActivityVersion;
+          if (isActive) setPlan(current => current?.id === activeId && current.revision === activeRevision &&
+            current.revision_state === 'active' ? snapshot : current);
           setActiveSnapshot(snapshot);
           setActiveReadState('ready');
         } else {
@@ -187,7 +191,7 @@ export function usePlanningController(accessToken: string, initialOnboarding?: O
       })
       .catch(() => { if (mounted) setActiveReadState('failed'); });
     return () => { mounted = false; };
-  }, [accessToken, activeId, activeRevision, isActive]);
+  }, [accessToken, activeId, activeRevision, isActive, planningActivityVersion]);
   const activePlan = isActive ? plan : activeSnapshot && activeSnapshot.id === activeId &&
     activeSnapshot.revision === activeRevision && activeSnapshot.week_start === plan?.week_start
       ? activeSnapshot : null;
@@ -430,6 +434,17 @@ export function usePlanningController(accessToken: string, initialOnboarding?: O
     setPlan(null);
     void rememberPlanId(null);
   };
+  // A plan approved outside this flow (the weekly check-in) becomes the plan
+  // Week and Calendar show, and the one restored after an app restart.
+  const showApprovedPlan = async (approved: WeeklyPlan) => {
+    await rememberPlanId(approved.id);
+    setPlan(approved);
+    setWeekStart(approved.week_start);
+    setReusePreviousWeek(approved.availability_source === 'previous_week');
+    setSelectedDays(dayOffsetsFor(approved.week_start, approved.available_dates));
+    setInjuries(new Set(approved.confirmed_injuries));
+    setView('plan');
+  };
   const cancelWorkoutMove = () => {
     if (mutationInFlight.current) return;
     currentMove.current = null;
@@ -447,7 +462,7 @@ export function usePlanningController(accessToken: string, initialOnboarding?: O
     primaryGoal, maintenanceMarked, busy, error, setError, availableDates,
     toggleDay, toggleInjury, toggleCrossTraining, generate, approve, reject,
     openDeck, transitionDraft, placeDraftWorkout, submitDraft, requestWorkoutMove,
-    markGoalAchievement, openCalendar, clearPlan, cancelWorkoutMove,
+    markGoalAchievement, openCalendar, clearPlan, showApprovedPlan, cancelWorkoutMove,
     confirmWorkoutMove, pendingWorkouts,
   };
 }

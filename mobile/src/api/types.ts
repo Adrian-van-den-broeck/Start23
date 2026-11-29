@@ -134,7 +134,7 @@ export type CalculatedZoneMetricProfile = {
   source_value: string;
   is_primary: boolean;
   boundary_source: 'model_derived' | 'athlete_entered';
-  zone_model_version: 'start23-zone-model-1.0' | 'phase-13-joren-ruleset-1';
+  zone_model_version: 'start23-zone-model-1.0' | 'phase-13-joren-ruleset-1' | 'start23-two-anchor-hr-zones-1';
   boundaries: CalculatedZoneBoundary[];
 };
 
@@ -364,7 +364,7 @@ export type CalibrationEvaluation = {
   confidence: 'not_assessed' | 'low' | 'medium';
   reason_codes: string[];
   thresholds: ThresholdEstimate[];
-  zone_model_version: 'start23-zone-model-1.0' | 'phase-13-joren-ruleset-1' | null;
+  zone_model_version: 'start23-zone-model-1.0' | 'phase-13-joren-ruleset-1' | 'start23-two-anchor-hr-zones-1' | null;
   zone_profiles: CalculatedZoneMetricProfile[];
   requires_athlete_confirmation: boolean;
   review_status: 'pending_athlete_confirmation' | 'not_applicable';

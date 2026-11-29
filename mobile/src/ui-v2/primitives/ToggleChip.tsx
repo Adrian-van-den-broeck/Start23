@@ -1,4 +1,5 @@
-import { Pressable, StyleSheet, View } from 'react-native';
+import { StyleSheet, View } from 'react-native';
+import { MotionPressable as Pressable } from '../../components/MotionPressable';
 
 import { colors, layout, radius, space } from '../tokens';
 import { Icon } from './Icon';

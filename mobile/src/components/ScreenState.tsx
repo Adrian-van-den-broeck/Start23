@@ -4,14 +4,19 @@ import { ActivityIndicator, ScrollView, StyleSheet, View } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
 import { AppHeader } from '../ui-v2/components/AppHeader';
 import { Card } from '../ui-v2/primitives/Card';
-import { Notice } from '../ui-v2/primitives/Notice';
+import { Button } from '../ui-v2/primitives/Button';
 import { Text } from '../ui-v2/primitives/Text';
 import { colors, layout, space } from '../ui-v2/tokens';
-type ScreenStateProps = { loading?: boolean; message?: string; title: string; };
-export function ScreenState({ loading = false, message, title }: ScreenStateProps) {
+type ScreenStateProps = {
+  loading?: boolean; message?: string; title: string;
+  // The way out of a failed state, kept with the message instead of pinned to the screen edge.
+  action?: { label: string; onPress: () => void };
+};
+export function ScreenState({ loading = false, message, title, action }: ScreenStateProps) {
   const state = <>
     {loading ? <View accessibilityState={{ busy: true }}><ActivityIndicator color={colors.primary} size="large" /></View> : null}
-    {message ? <Notice>{message}</Notice> : null}
+    {message ? <Text tone="textMuted">{message}</Text> : null}
+    {action ? <Button label={action.label} onPress={action.onPress} /> : null}
   </>;
   return <SafeAreaView style={styles.safeArea}>
     <ScrollView contentContainerStyle={styles.content}>

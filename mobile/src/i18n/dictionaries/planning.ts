@@ -2,8 +2,8 @@ import { defineDictionary } from './define';
 
 // Keys are namespaced 'planning.*'. Dutch first; English must cover every key.
 export default defineDictionary({
-  'planning.distanceBased': '{distance} m · afstandgestuurd',
-  'planning.distanceShort': '{distance} m · afstand',
+  'planning.distanceBased': '{distance} · afstandgestuurd',
+  'planning.distanceShort': '{distance} · afstand',
   'planning.datePlaceholder': 'JJJJ-MM-DD',
   'planning.week.current': 'Deze week',
   'planning.week.next': 'Volgende week',
@@ -94,7 +94,7 @@ export default defineDictionary({
   'planning.warning.restricted_disciplines_low_only.title': 'Alleen rustige training',
   'planning.warning.restricted_disciplines_low_only.message': 'Voor een beperkte discipline zijn alleen rustige trainingen opgenomen.',
   'planning.warning.target_outside_catalog_capacity.title': 'Weekcombinatie vraagt aandacht',
-  'planning.warning.target_outside_catalog_capacity.message': 'De gekozen trainingen sluiten niet precies aan op dit weekvoorstel. Controleer de combinatie voor goedkeuring.',
+  'planning.warning.target_outside_catalog_capacity.message': 'De beschikbare trainingen sluiten niet precies aan op het weekdoel. Controleer de trainingsduur per sessie en voor de hele week. Bekijk de alternatieven of stel goedkeuring uit als de week niet bij je past.',
   'planning.warning.workouts_consolidated_on_available_dates.title': 'Trainingen gecombineerd',
   'planning.warning.cross_training_choice_available.title': 'Alternatieve sport mogelijk',
   'planning.warning.cross_training_choice_available.message': 'Je kunt een beschikbare alternatieve sport kiezen voor crosstraining; een veilige startcapaciteit blijft vereist.',
@@ -119,8 +119,8 @@ export default defineDictionary({
   'planning.schedule.moveTo': 'Verplaats {name} naar {date}',
   'planning.detail.technique': 'techniek',
 }, {
-  'planning.distanceBased': '{distance} m · distance-based',
-  'planning.distanceShort': '{distance} m · distance',
+  'planning.distanceBased': '{distance} · distance-based',
+  'planning.distanceShort': '{distance} · distance',
   'planning.datePlaceholder': 'YYYY-MM-DD',
   'planning.week.current': 'This week',
   'planning.week.next': 'Next week',
@@ -211,7 +211,7 @@ export default defineDictionary({
   'planning.warning.restricted_disciplines_low_only.title': 'Easy training only',
   'planning.warning.restricted_disciplines_low_only.message': 'Only easy workouts are included for a restricted discipline.',
   'planning.warning.target_outside_catalog_capacity.title': 'Week combination needs attention',
-  'planning.warning.target_outside_catalog_capacity.message': 'The chosen workouts do not exactly match this weekly proposal. Review the combination before approving.',
+  'planning.warning.target_outside_catalog_capacity.message': 'The available workouts do not exactly match the weekly target. Check the duration of each session and the total for the week. Review alternatives or hold off on approving if the week does not suit you.',
   'planning.warning.workouts_consolidated_on_available_dates.title': 'Workouts combined',
   'planning.warning.cross_training_choice_available.title': 'Alternative sport available',
   'planning.warning.cross_training_choice_available.message': 'You can choose an available alternative sport for cross-training; a safe starting capacity is still required.',

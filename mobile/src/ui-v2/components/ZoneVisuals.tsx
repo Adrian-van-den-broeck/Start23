@@ -35,6 +35,8 @@ export const protocolLabels: Labels = {
   start23_swim_css_400_200_v1: 'calibration.protocol.swimCss',
   start23_week1_run_calibration_v1: 'calibration.protocol.week1Run',
   start23_week1_bike_calibration_v1: 'calibration.protocol.week1Bike',
+  start23_week1_run_calibration_v2: 'calibration.protocol.week1Run2',
+  start23_week1_bike_calibration_v2: 'calibration.protocol.week1Bike2',
   start23_week1_swim_calibration_v1: 'calibration.protocol.week1Swim',
 };
 export const profileStatusLabels: Labels = {
@@ -66,6 +68,7 @@ const boundarySourceLabels: Labels = {
 const versionLabels: Labels = {
   'start23-zone-model-1.0': 'zones.version.zoneModel1', 'phase-13-joren-ruleset-1': 'zones.version.ruleset1',
   'start23-calibration-ruleset-v2': 'zones.version.calibrationRuleset2',
+  'start23-two-anchor-hr-zones-1': 'zones.version.twoAnchor1',
   'voorstel-start23-zone-1-5-rekenmodel-v1.0': 'zones.version.zoneEvidence1',
 };
 export function versionLabel(t: Translate, version: string | null | undefined): string {

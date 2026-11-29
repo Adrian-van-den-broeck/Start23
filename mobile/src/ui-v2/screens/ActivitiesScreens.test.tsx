@@ -71,7 +71,7 @@ test('initial entry offers only existing supported fields; sport checked; no edi
   expect(view.getByRole('button', { name: /^Actual start: Tue,? 6 Oct · 12:00$/ })).toBeTruthy();
   expect(view.queryByDisplayValue(entry.startedAt)).toBeNull(); expect(view.queryByDisplayValue('45')).toBeNull();
   expect(view.queryByLabelText(/pace|heart rate/i)).toBeNull();
-  await fireEvent.changeText(view.getByLabelText('Distance (metres, optional)'), '5000'); expect(entry.onDistance).toHaveBeenCalledWith('5000');
+  await fireEvent.changeText(view.getByLabelText('Distance (km, optional)'), '5'); expect(entry.onDistance).toHaveBeenCalledWith('5');
   await fireEvent.press(view.getByRole('radio', { name: 'Swimming' })); expect(entry.onDiscipline).toHaveBeenCalledWith('swim');
   await fireEvent.press(view.getByRole('button', { name: 'Save activity' })); expect(entry.onSave).toHaveBeenCalledTimes(1);
 });
@@ -154,7 +154,8 @@ test('a choice saves immediately once while unresolved, retains authoritative se
 });
 
 test('history omits absent HR and correction capability while retaining every supplied notice and measure', async () => {
-  const activity = { ...complete, averageHeartRate: null, durationMinutes: null, distanceMeters: 1500,
+  // Distance-only activities are swims, whose distance stays in metres.
+  const activity = { ...complete, discipline: 'swim' as const, averageHeartRate: null, durationMinutes: null, distanceMeters: 1500,
     distanceOnly: true, partialCoverage: true, correctionProposal: true,
     publicMessage: 'Exact public source explanation '.repeat(12) };
   const view = await render(host(<ActivitiesScreen {...base} rows={[{ activity, canCorrect: false, match: null }]} pending={null} />));

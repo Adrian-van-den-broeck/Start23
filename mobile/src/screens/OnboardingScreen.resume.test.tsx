@@ -346,7 +346,7 @@ describe('OnboardingScreen resume behavior', () => {
     });
 
     expect(
-      await screen.findByText('Zonevoorstel run wacht op bevestiging'),
+      await screen.findByText('Zonevoorstel voor hardlopen wacht op bevestiging'),
     ).toBeTruthy();
     await screen.findByText('Rustig kalibreren');
     expect(getOnboarding).toHaveBeenCalledTimes(2);

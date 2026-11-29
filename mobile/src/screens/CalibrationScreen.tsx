@@ -95,6 +95,7 @@ const purposeLabels: Partial<Record<string, TranslationKey>> = {
   recovery_between_tests: 'calibration.purpose.recoveryBetweenTests',
   calibration_observation: 'calibration.purpose.calibrationObservation',
   optional_calibration_observation: 'calibration.purpose.optionalCalibrationObservation',
+  threshold_calibration_observation: 'calibration.purpose.thresholdCalibrationObservation',
 };
 
 const guidanceLabels: Record<GuidanceMode, TranslationKey> = {
@@ -308,6 +309,11 @@ function ActionButton({
     variant={secondary ? 'outline' : 'primary'} trailingIcon={secondary ? undefined : 'forward'} />;
 }
 
+// The sustained all-out block of the v2 calibrations (20 min run, 30 min bike).
+function isMaximalSegment(segment: CalibrationProtocolSegment): boolean {
+  return segment.purpose === 'threshold_calibration_observation';
+}
+
 function isMainSegment(segment: CalibrationProtocolSegment): boolean {
   return segment.purpose.includes('observation') ||
     segment.purpose === 'valid_test_segment';
@@ -422,17 +428,18 @@ export function CalibrationScreen({ accessToken, onBack, onSignOut }: Props) {
     (setup) => setup.protocol_id === selectedProtocolId,
   );
 
-  useEffect(() => {
-    if (!selectedProtocol) return;
+  // Every attempt is its own activity. Reusing the previous attempt's activity
+  // would turn the new feedback into a correction of an already processed workout.
+  const resetAttempt = (protocol: CalibrationProtocol) => {
     setDrafts(
       Object.fromEntries(
-        selectedProtocol.segments.map((segment) => [
+        protocol.segments.map((segment) => [
           segment.segment_id,
           initialDraft(segment),
         ]),
       ),
     );
-    setDurationMinutes(protocolDurationMinutes(selectedProtocol));
+    setDurationMinutes(protocolDurationMinutes(protocol));
     setSessionRpe('');
     setSwimConditionsConfirmed(false);
     setActivityId(null);
@@ -440,7 +447,13 @@ export function CalibrationScreen({ accessToken, onBack, onSignOut }: Props) {
     setResult(null);
     setThresholdDecision(null);
     setZonesActivated(false);
+    setError(null);
     setStage('feedback');
+  };
+
+  useEffect(() => {
+    if (!selectedProtocol) return;
+    resetAttempt(selectedProtocol);
   }, [selectedProtocolId]);
 
   const updateDraft = (
@@ -808,6 +821,14 @@ export function CalibrationScreen({ accessToken, onBack, onSignOut }: Props) {
     (result.requires_athlete_confirmation && !thresholdDecision) ||
     (thresholdDecision?.state === 'accepted' && thresholdDecision.zone_proposal_state === 'pending' && !zonesActivated)
   );
+  // The evaluation keeps the zone state it had when it was calculated. Once the
+  // athlete has decided, the result shows that decision instead of asking again.
+  const zoneOutcome: 'active' | 'unchanged' | null = zonesActivated ? 'active'
+    : thresholdDecision?.state === 'rejected' || thresholdDecision?.zone_proposal_state === 'rejected' ? 'unchanged'
+    : null;
+  const visibleReasons = result?.reason_codes.filter(
+    (reason) => !zoneOutcome || reason !== 'zone_profile_pending_athlete_confirmation',
+  ) ?? [];
 
   return (
     <SafeAreaView edges={['top', 'bottom']} style={styles.safeArea}>
@@ -854,7 +875,9 @@ export function CalibrationScreen({ accessToken, onBack, onSignOut }: Props) {
                         label={
                           selectedProtocol.protocol_type === 'field_test'
                             ? t('calibration.type.fieldTest')
-                            : t('calibration.type.submaximal')
+                            : selectedProtocol.segments.some(isMaximalSegment)
+                              ? t('calibration.type.calibration')
+                              : t('calibration.type.submaximal')
                         }
                       />
                       <Tag label={t('calibration.reviewedVersion', { version: selectedProtocol.version })} tone="neutral" />
@@ -878,9 +901,15 @@ export function CalibrationScreen({ accessToken, onBack, onSignOut }: Props) {
                               {segment.duration_seconds
                                 ? `${segment.duration_seconds / 60} min`
                                 : `${segment.distance_meters} m`}
-                              {' · '}{segment.rpe_display_label} · {segment.rpe_training_type}
+                              {' · '}{t('detail.zone', { value: segment.rpe_zone_number })}
+                              {isMaximalSegment(segment)
+                                ? ' · ' + t('detail.rpeRpe', { value: `${segment.target_rpe_min}–${segment.target_rpe_max}` })
+                                : ' · ' + segment.rpe_training_type}
                             </Text>
-                            <Text variant="supporting" tone="textMuted">{segment.rpe_description}</Text>
+                            {/* The zone-5 guidance describes a short all-out sprint; a sustained maximal test block is not one. */}
+                            {isMaximalSegment(segment) ? null : (
+                              <Text variant="supporting" tone="textMuted">{segment.rpe_description}</Text>
+                            )}
                           </View>
                         </View>
                       ))}
@@ -1208,7 +1237,10 @@ export function CalibrationScreen({ accessToken, onBack, onSignOut }: Props) {
                   <Heading kicker={t('calibration.result.eyebrow')} title={t(resultLabels[result.status])} />
                   <View style={styles.badges}>
                     <Tag label={t('calibration.confidence', { value: codeLabel(t, confidenceLabels, result.confidence, 'calibration.confidenceLevel.other') })} />
-                    <Tag label={t('calibration.zoneStatus', { value: codeLabel(t, zoneStateLabels, result.zone_status, 'calibration.zoneState.other') })} tone="warning" />
+                    <Tag label={t('calibration.zoneStatus', { value: zoneOutcome === 'active' ? t('calibration.zoneState.active')
+                      : zoneOutcome === 'unchanged' ? t('calibration.zoneState.unchanged')
+                      : codeLabel(t, zoneStateLabels, result.zone_status, 'calibration.zoneState.other') })}
+                      tone={zoneOutcome === 'active' ? 'success' : zoneOutcome === 'unchanged' ? 'neutral' : 'warning'} />
                   </View>
                   {result.thresholds.map((threshold) => (
                     <View key={threshold.metric_kind} style={styles.resultMetric}>
@@ -1231,9 +1263,9 @@ export function CalibrationScreen({ accessToken, onBack, onSignOut }: Props) {
                     </View>
                   ))}
                   <Text variant="caption" tone="textMuted">{t('calibration.rulesProvenance', { version: versionLabel(t, result.ruleset_version) })}{result.zone_model_version ? ' · ' + t('calibration.modelProvenance', { version: versionLabel(t, result.zone_model_version) }) : ''}</Text>
-                  {result.reason_codes.length > 0 ? (
+                  {visibleReasons.length > 0 ? (
                     <View style={styles.reasons}>
-                      {[...new Set(result.reason_codes.map((reason) => codeLabel(t, reasonLabels, reason, 'calibration.reason.other')))].map((reason) => (
+                      {[...new Set(visibleReasons.map((reason) => codeLabel(t, reasonLabels, reason, 'calibration.reason.other')))].map((reason) => (
                         <Text key={reason} variant="supporting" tone="textMuted">
                           • {reason}
                         </Text>
@@ -1280,7 +1312,9 @@ export function CalibrationScreen({ accessToken, onBack, onSignOut }: Props) {
                   ) : null}
                   <ActionButton
                     label={t('calibration.newAttempt')}
-                    onPress={() => setStage('feedback')}
+                    onPress={() => {
+                      if (selectedProtocol) resetAttempt(selectedProtocol);
+                    }}
                     secondary={decisionOpen || zonesActivated}
                   />
                   {zonesActivated ? (

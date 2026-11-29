@@ -33,7 +33,7 @@ export function WorkoutSummary({ summary, showDescription = true, variant = 'sch
       </View>
     </View>
     <Divider />
-    <WorkoutFacts measures={summary.measures} intensity={summary.intensity} variant={variant} />
+    <WorkoutFacts discipline={summary.discipline} measures={summary.measures} intensity={summary.intensity} variant={variant} />
     {showDescription && summary.description ? <Text>{summary.description}</Text> : null}
     {footer ? <View style={styles.footer}>{footer}</View> : null}
   </Card>;

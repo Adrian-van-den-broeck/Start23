@@ -1,4 +1,4 @@
-import type { Session } from '@supabase/supabase-js';
+import { isAuthRetryableFetchError, type Session } from '@supabase/supabase-js';
 import * as SecureStore from 'expo-secure-store';
 import {
   createContext,
@@ -6,6 +6,7 @@ import {
   useContext,
   useEffect,
   useMemo,
+  useRef,
   useState,
 } from 'react';
 import { AppState, Platform } from 'react-native';
@@ -17,6 +18,19 @@ import {
 } from '../lib/supabase';
 
 const refreshTokenKey = 'start23.refresh-token';
+// How long sign-out waits for Supabase to revoke the login before it signs the
+// athlete out on this device anyway. Supabase waits up to 5 s for its own lock.
+const signOutWaitMs = 6000;
+
+function settleWithin(operation: Promise<unknown>, ms: number): Promise<void> {
+  return new Promise((resolve) => {
+    const timer = setTimeout(resolve, ms);
+    void operation.catch(() => undefined).finally(() => {
+      clearTimeout(timer);
+      resolve();
+    });
+  });
+}
 
 type AuthContextValue = {
   session: Session | null;
@@ -50,6 +64,8 @@ async function writeRefreshToken(refreshToken: string | null): Promise<void> {
 export function AuthProvider({ children }: PropsWithChildren) {
   const [session, setSession] = useState<Session | null>(null);
   const [loading, setLoading] = useState(true);
+  // Set by an explicit sign-out; only a new sign-in clears it.
+  const signedOut = useRef(false);
   const { t } = useLanguage();
 
   useEffect(() => {
@@ -60,19 +76,38 @@ export function AuthProvider({ children }: PropsWithChildren) {
 
     const supabase = getSupabaseClient();
     let mounted = true;
+    // Set while a saved login could not be checked because Supabase was
+    // unreachable or failing; the next return to the app tries it again.
+    let restorePending = false;
+    const restoreSavedSession = async () => {
+      const refreshToken = await readRefreshToken();
+      if (!refreshToken) return;
+      let result: Awaited<ReturnType<typeof supabase.auth.refreshSession>>;
+      try {
+        result = await supabase.auth.refreshSession({ refresh_token: refreshToken });
+      } catch {
+        restorePending = true;
+        return;
+      }
+      const { data, error } = result;
+      if (!error) {
+        restorePending = false;
+        if (mounted && !signedOut.current) setSession(data.session);
+        return;
+      }
+      if (isAuthRetryableFetchError(error)) {
+        // Offline or a Supabase outage says nothing about the saved login:
+        // keep it instead of forcing the athlete to sign in again.
+        restorePending = true;
+        return;
+      }
+      // Supabase rejected the saved login itself.
+      restorePending = false;
+      await writeRefreshToken(null);
+    };
     const bootstrap = async () => {
       try {
-        const refreshToken = await readRefreshToken();
-        if (refreshToken) {
-          const { data, error } = await supabase.auth.refreshSession({
-            refresh_token: refreshToken,
-          });
-          if (error) {
-            await writeRefreshToken(null);
-          } else if (mounted) {
-            setSession(data.session);
-          }
-        }
+        await restoreSavedSession();
       } finally {
         if (mounted) {
           setLoading(false);
@@ -83,7 +118,11 @@ export function AuthProvider({ children }: PropsWithChildren) {
     void bootstrap();
     const {
       data: { subscription },
-    } = supabase.auth.onAuthStateChange((_event, nextSession) => {
+    } = supabase.auth.onAuthStateChange((event, nextSession) => {
+      if (event === 'SIGNED_IN') signedOut.current = false;
+      // A refresh still running when the athlete signed out must not sign them back in.
+      if (nextSession && signedOut.current) return;
+      if (nextSession) restorePending = false;
       if (mounted) {
         setSession(nextSession);
       }
@@ -94,6 +133,7 @@ export function AuthProvider({ children }: PropsWithChildren) {
     const appStateSubscription = AppState.addEventListener('change', (state) => {
       if (state === 'active') {
         supabase.auth.startAutoRefresh();
+        if (restorePending) void restoreSavedSession().catch(() => undefined);
       } else {
         supabase.auth.stopAutoRefresh();
       }
@@ -117,11 +157,12 @@ export function AuthProvider({ children }: PropsWithChildren) {
           return;
         }
         const supabase = getSupabaseClient();
-        const { error } = await supabase.auth.signOut({ scope: 'local' });
-        if (error) {
-          throw error;
-        }
-        await writeRefreshToken(null);
+        signedOut.current = true;
+        supabase.auth.stopAutoRefresh();
+        // Revoking the login on the server is best effort, as in Supabase itself:
+        // a failing, slow or locked revoke never keeps the athlete signed in here.
+        await settleWithin(supabase.auth.signOut({ scope: 'local' }), signOutWaitMs);
+        await writeRefreshToken(null).catch(() => undefined);
         setSession(null);
       },
     }),

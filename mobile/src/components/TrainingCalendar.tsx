@@ -9,6 +9,7 @@ import { StatusPill } from './StatusPill';
 import { parseCalendarDate as parseDate } from '../features/calendar/calendarDates';
 import { isoDate } from '../features/planning/planningDates';
 import { useCalendarNavigation, type CalendarNavigation } from '../features/calendar/useCalendarNavigation';
+import { formatDistance } from '../lib/distance';
 
 export type { CalendarMode } from '../features/calendar/calendarDates';
 
@@ -94,7 +95,7 @@ function TrainingCalendarBody({
                     ? t('common.durationMinutes', {
                       minutes: Number(workout.duration_minutes),
                     })
-                    : `${workout.distance_meters?.toLocaleString(locale)} m · afstandgestuurd`}
+                    : t('planning.distanceBased', { distance: formatDistance(workout.distance_meters ?? 0, workout.discipline) })}
                 </Text>
               ) : null}
             </View>

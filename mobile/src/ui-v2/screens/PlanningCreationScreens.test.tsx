@@ -93,7 +93,7 @@ test('accepted list displays repeated occurrences in source order with supplied 
   expect(list.getAllByText(occurrence.name)).toHaveLength(2);
   expect(list.getByTestId('selection-occurrence-repeat')).toBeTruthy();
   expect(list.getByTestId('selection-occurrence-' + occurrence.occurrence_id)).toBeTruthy();
-  expect(list.getByText('2500 m')).toBeTruthy();
+  expect(list.getByText(/^2[.,]5 km$/)).toBeTruthy();
 });
 test('server exhaustion has undo/reset, no choose/pass, and cannot continue even with accepted cards', async () => {
   const view = await render(host(<SelectionScreen {...task} model={planningCreationViewModel({
@@ -195,7 +195,7 @@ test('distance-only candidate omits invented time and default RPE description', 
   })} onTransition={jest.fn()} onContinue={jest.fn()} />));
   await view.findByText('Choose your workouts');
   const candidate = within(view.getByTestId('selection-candidate'));
-  expect(candidate.getByText('2500 m')).toBeTruthy();
+  expect(candidate.getByText(/^2[.,]5 km$/)).toBeTruthy();
   expect(candidate.queryByText(/ min$/)).toBeNull();
   expect(candidate.queryByText('RPE 2-3')).toBeNull();
 });

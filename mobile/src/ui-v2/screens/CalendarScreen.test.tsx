@@ -32,7 +32,7 @@ test.each(['en', 'nl'] as const)('Week renders seven complete date sections, sou
   for (const date of visibleCalendarDates('2026-10-07', 'week')) expect(view.getByTestId(`calendar-day-${date}`)).toBeTruthy();
   const day = within(view.getByTestId('calendar-day-2026-10-07'));
   expect(day.getByText(workout.name)).toBeTruthy(); expect(day.getByText('Exact second occurrence')).toBeTruthy();
-  expect(day.getAllByText('30.5 min')).toHaveLength(2); expect(day.getAllByText('1200 m')).toHaveLength(2);
+  expect(day.getAllByText('30.5 min')).toHaveLength(2); expect(day.getAllByText(/^1[.,]2 km$/)).toHaveLength(2);
   expect(day.getByText(language === 'en' ? 'Rest day' : 'Rustdag')).toBeTruthy();
   expect(day.getByText(language === 'en' ? 'Rest due to a confirmed restriction.' : 'Rust vanwege een bevestigde beperking.')).toBeTruthy();
   const buttons = day.getAllByRole('button'); for (const button of buttons) await fireEvent.press(button);

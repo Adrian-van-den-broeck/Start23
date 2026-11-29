@@ -1,5 +1,5 @@
 import type { ReactNode, RefObject } from 'react';
-import { StyleSheet, View, useWindowDimensions } from 'react-native';
+import { StyleSheet, View } from 'react-native';
 import { Text } from '../ui-v2/primitives/Text';
 import { colors, space } from '../ui-v2/tokens';
 import { identity } from './tokens';
@@ -13,19 +13,21 @@ export function Wordmark({ inverse = false }: { inverse?: boolean }) {
   </View>;
 }
 
+// Without a title only the tool row shows, for screens whose own content carries the heading.
 export function Masthead({ title, leading, trailing, children, titleRef, onTitleLayout, titleTestID }: {
-  title: string; leading?: ReactNode; trailing?: ReactNode; children?: ReactNode;
+  title?: string; leading?: ReactNode; trailing?: ReactNode; children?: ReactNode;
   titleRef?: RefObject<View | null>; onTitleLayout?: () => void; titleTestID?: string;
 }) {
-  const { width, fontScale } = useWindowDimensions();
+  // Items stay centred on their line, also when the tools wrap on narrow screens
+  // or with large text, so the wordmark lines up with a taller action beside it.
   return <View style={styles.header}>
-    <View style={[styles.tools, (width < 350 || fontScale > 1.35) && styles.wrapped]}>
+    <View style={styles.tools}>
       {leading ?? <Wordmark />}{trailing}
     </View>
-    <View testID={titleTestID} accessible accessibilityRole="header" accessibilityLabel={title}
+    {title ? <View testID={titleTestID} accessible accessibilityRole="header" accessibilityLabel={title}
       tabIndex={-1} ref={titleRef} onLayout={onTitleLayout} style={styles.title}>
       <Text variant="display" accessible={false}>{title}</Text>
-    </View>
+    </View> : null}
     {children}
   </View>;
 }
@@ -41,5 +43,4 @@ const styles = StyleSheet.create({
   tools: { minHeight: 48, paddingBottom: space[8], borderBottomColor: colors.border,
     borderBottomWidth: StyleSheet.hairlineWidth, flexDirection: 'row', justifyContent: 'space-between',
     alignItems: 'center', flexWrap: 'wrap', gap: space[8] },
-  wrapped: { alignItems: 'flex-start' },
 });

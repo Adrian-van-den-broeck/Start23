@@ -64,7 +64,7 @@ test('V2 create validates existing fields, calls exact shared payload, then same
   const view = await openEntry(); await fireEvent.press(view.getByRole('button', { name: /^Actual start: / }));
   await fireEvent.press(view.getByRole('radio', { name: /^Tue,? 6 Oct$/ })); await fireEvent.press(view.getByRole('radio', { name: '12 h' }));
   await fireEvent.press(view.getByRole('radio', { name: '0 min' })); await fireEvent.press(view.getByRole('button', { name: 'Done' }));
-  await fireEvent.changeText(view.getByLabelText('Distance (metres, optional)'), '5000');
+  await fireEvent.changeText(view.getByLabelText('Distance (km, optional)'), '5');
   await fireEvent.press(view.getByRole('button', { name: 'Save activity' }));
   await view.findByText('Activity feedback'); expect(flow.feedbackActivity?.id).toBe(pendingActivity.id);
   expect(api.createActivity).toHaveBeenCalledWith('token-a', expect.stringMatching(/^[\da-f-]{36}$/), { discipline: 'run', duration_minutes: '45', distance_meters: 5000, started_at: '2026-10-06T10:00:00.000Z', timezone: 'Europe/Amsterdam' });
@@ -75,10 +75,10 @@ test('V2 create validates existing fields, calls exact shared payload, then same
   expect(api.submitActivityRpeWithRefresh).toHaveBeenCalledTimes(1); expect(flow.pendingRpe).toEqual([]);
   expect(api.listActivities).toHaveBeenCalledTimes(3); expect(api.createActivity).toHaveBeenCalledTimes(1);
 });
-test('invalid Distance (metres, optional) stays populated; no mutation', async () => {
-  const field = 'Distance (metres, optional)';
-  const view = await openEntry(); await fireEvent.changeText(view.getByLabelText(field), '1.5'); await fireEvent.press(view.getByRole('button', { name: 'Save activity' }));
-  expect(view.getByRole('alert')).toHaveTextContent('Enter the distance in whole metres.'); expect(view.getByLabelText(field).props.value).toBe('1.5'); expect(api.createActivity).not.toHaveBeenCalled();
+test('invalid Distance (km, optional) stays populated; no mutation', async () => {
+  const field = 'Distance (km, optional)';
+  const view = await openEntry(); await fireEvent.changeText(view.getByLabelText(field), '1.2345'); await fireEvent.press(view.getByRole('button', { name: 'Save activity' }));
+  expect(view.getByRole('alert')).toHaveTextContent('Enter the distance in kilometres, for example 10 or 10.5.'); expect(view.getByLabelText(field).props.value).toBe('1.2345'); expect(api.createActivity).not.toHaveBeenCalled();
 });
 test('a picked duration of zero stays populated; no mutation', async () => {
   const view = await openEntry(); await fireEvent.press(view.getByRole('button', { name: 'Actual duration: 00:45:00' }));
@@ -104,11 +104,11 @@ test('double press/rerender while create unresolved gives one create and shared 
 });
 test('ambiguous create plus presentation return and explicit retry retain the logical key/form', async () => {
   jest.mocked(api.createActivity).mockRejectedValueOnce(new Error('Safe ambiguous failure')).mockImplementationOnce(async () => { rows = [pendingActivity]; return pendingActivity; });
-  const view = await openEntry(); await fireEvent.changeText(view.getByLabelText('Distance (metres, optional)'), '6000');
+  const view = await openEntry(); await fireEvent.changeText(view.getByLabelText('Distance (km, optional)'), '6');
   await fireEvent.press(view.getByRole('button', { name: 'Save activity' })); expect(view.getByRole('alert')).toHaveTextContent('Safe ambiguous failure');
   const key = jest.mocked(api.createActivity).mock.calls[0][1];
   await fireEvent.press(view.getByRole('button', { name: 'Back to Activities' })); await fireEvent.press(view.getByRole('button', { name: 'Add activity' }));
-  expect(view.getByLabelText('Distance (metres, optional)').props.value).toBe('6000');
+  expect(view.getByLabelText('Distance (km, optional)').props.value).toBe('6');
   await fireEvent.press(view.getByRole('button', { name: 'Save activity' })); expect(jest.mocked(api.createActivity).mock.calls[1][1]).toBe(key);
 });
 test('Back from pending does not write or clear; second create blocked and exact continuation remains', async () => {
@@ -149,7 +149,7 @@ test('sign-out/athlete replacement resets visible feedback, stored selection and
   rows = []; await view.rerender(<Host identity="athlete-b" token="token-b" />); await view.findByText('No activities recorded yet.');
   expect(flow.ensureActivitiesLoaded).not.toBe(oldOwner); expect(flow.pendingRpe).toEqual([]); expect(flow.heartRateByActivity).toEqual({});
   expect(flow.distance).toBe(''); expect(view.queryByTestId(`activity-summary-${pendingActivity.id}`)).toBeNull();
-  await fireEvent.press(view.getByRole('button', { name: 'Add activity' })); expect(view.getByLabelText('Distance (metres, optional)').props.value).toBe('');
+  await fireEvent.press(view.getByRole('button', { name: 'Add activity' })); expect(view.getByLabelText('Distance (km, optional)').props.value).toBe('');
   expect(view.queryByRole('radio', { name: rpeFour })).toBeNull();
 });
 test('athlete replacement gets a fresh logical key rather than A’s ambiguous create attempt', async () => {
