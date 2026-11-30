@@ -189,6 +189,88 @@ describe('ZoneSetupStep', () => {
     })));
   });
 
+// Tester feedback 2026-11-30: athletes type ranges like 80-90, 91-100 and got a
+// pace error for heart-rate zones. The shared edge is now typed once.
+test('heart-rate zone boundaries fill each lower limit from the previous upper limit', async () => {
+  const onSave = jest.fn(async () => undefined);
+  const screen = await render(
+    <ZoneSetupStep accessToken="athlete-token" onSave={onSave} saving={false} state={state} />,
+  );
+  await fireEvent.press(await screen.findByRole('radio', { name: /Bekende waarden/ }));
+  await fireEvent.changeText(screen.getByLabelText('Drempelhartslag lopen (LTHR), bpm'), '165');
+  await fireEvent.press(screen.getByRole('checkbox', { name: /Ik ken ook vijf zonegrenzen/ }));
+  await fireEvent.changeText(screen.getByLabelText('Z1 Onder'), '80');
+  for (const [zone, upper] of [[1, '130'], [2, '145'], [3, '160'], [4, '175'], [5, '200']] as const) {
+    await fireEvent.changeText(screen.getByLabelText(`Z${zone} Boven`), upper);
+  }
+  // Lower limits from Z2 are read-only copies of the previous upper limit.
+  expect(screen.getByLabelText('Z2 Onder: 130')).toBeTruthy();
+  expect(screen.getByLabelText('Z5 Onder: 175')).toBeTruthy();
+  expect(screen.queryByText(/Tempo|seconden/)).toBeNull();
+
+  await fireEvent.press(screen.getByRole('button', { name: 'Bekende waarden bewaren' }));
+  await waitFor(() => expect(onSave).toHaveBeenCalledWith('run', expect.objectContaining({
+    zone_profiles: [{
+      metric_kind: 'run_lthr_bpm',
+      boundaries: [
+        { zone_number: 1, lower_value: '80', upper_value: '130' },
+        { zone_number: 2, lower_value: '130', upper_value: '145' },
+        { zone_number: 3, lower_value: '145', upper_value: '160' },
+        { zone_number: 4, lower_value: '160', upper_value: '175' },
+        { zone_number: 5, lower_value: '175', upper_value: '200' },
+      ],
+    }],
+  })));
+});
+
+test('heart-rate zone boundaries explain an inverted zone without mentioning pace', async () => {
+  const onSave = jest.fn(async () => undefined);
+  const screen = await render(
+    <ZoneSetupStep accessToken="athlete-token" onSave={onSave} saving={false} state={state} />,
+  );
+  await fireEvent.press(await screen.findByRole('radio', { name: /Bekende waarden/ }));
+  await fireEvent.changeText(screen.getByLabelText('Drempelhartslag lopen (LTHR), bpm'), '165');
+  await fireEvent.press(screen.getByRole('checkbox', { name: /Ik ken ook vijf zonegrenzen/ }));
+  await fireEvent.press(screen.getByRole('button', { name: 'Bekende waarden bewaren' }));
+  expect(screen.getByText('Vul alle zonegrenzen in.')).toBeTruthy();
+
+  await fireEvent.changeText(screen.getByLabelText('Z1 Onder'), '80');
+  for (const [zone, upper] of [[1, '130'], [2, '120'], [3, '160'], [4, '175'], [5, '200']] as const) {
+    await fireEvent.changeText(screen.getByLabelText(`Z${zone} Boven`), upper);
+  }
+  await fireEvent.press(screen.getByRole('button', { name: 'Bekende waarden bewaren' }));
+  expect(screen.getByText('Elke bovengrens moet hoger zijn dan de ondergrens van dezelfde zone.')).toBeTruthy();
+  expect(onSave).not.toHaveBeenCalled();
+});
+
+test('pace zone boundaries mirror each lower limit into the next upper limit', async () => {
+  const onSave = jest.fn(async () => undefined);
+  const screen = await render(
+    <ZoneSetupStep accessToken="athlete-token" onSave={onSave} saving={false} state={state} />,
+  );
+  await fireEvent.press(await screen.findByRole('radio', { name: /Bekende waarden/ }));
+  await fireEvent.changeText(screen.getByLabelText('Drempeltempo, min/km'), '5:00');
+  await fireEvent.press(screen.getByRole('checkbox', { name: /Ik ken ook vijf zonegrenzen/ }));
+  await fireEvent.changeText(screen.getByLabelText('Z1 Boven'), '7:00');
+  for (const [zone, lower] of [[1, '6:00'], [2, '5:30'], [3, '5:00'], [4, '4:40'], [5, '4:00']] as const) {
+    await fireEvent.changeText(screen.getByLabelText(`Z${zone} Onder`), lower);
+  }
+  expect(screen.getByLabelText('Z2 Boven: 6:00')).toBeTruthy();
+  await fireEvent.press(screen.getByRole('button', { name: 'Bekende waarden bewaren' }));
+  await waitFor(() => expect(onSave).toHaveBeenCalledWith('run', expect.objectContaining({
+    zone_profiles: [{
+      metric_kind: 'run_threshold_pace_seconds_per_km',
+      boundaries: [
+        { zone_number: 1, lower_value: '360', upper_value: '420' },
+        { zone_number: 2, lower_value: '330', upper_value: '360' },
+        { zone_number: 3, lower_value: '300', upper_value: '330' },
+        { zone_number: 4, lower_value: '280', upper_value: '300' },
+        { zone_number: 5, lower_value: '240', upper_value: '280' },
+      ],
+    }],
+  })));
+});
+
 test('known-values route is shown in English when the athlete chose English', async () => {
   jest.mocked(SecureStore.getItemAsync).mockResolvedValue('en');
   const screen = await render(

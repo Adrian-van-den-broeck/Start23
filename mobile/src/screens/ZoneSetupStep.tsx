@@ -301,35 +301,60 @@ export function ZoneSetupStep({
   const boundaryOption = availableMetrics.find(
     (option) => option.kind === boundaryMetric,
   )!;
-  const completeBoundaries = boundaries.every(
+  // The server requires every zone to start exactly where the previous one
+  // stops. Athletes naturally type 80-90 and 91-100, so the shared edge is
+  // entered once and mirrored into the next zone instead of typed twice.
+  const sourceEdge = boundaryOption.descending ? 'lower_value' : 'upper_value';
+  const linkedEdge = boundaryOption.descending ? 'upper_value' : 'lower_value';
+  const linkedBoundaries = boundaries.map((boundary, index) =>
+    index === 0
+      ? boundary
+      : { ...boundary, [linkedEdge]: boundaries[index - 1][sourceEdge] },
+  );
+  const completeBoundaries = linkedBoundaries.every(
     (boundary) =>
       boundary.lower_value.trim() !== '' &&
       boundary.upper_value.trim() !== '',
   );
-  const positiveWidths = boundaries.every(
+  const numericBoundaries = linkedBoundaries.every(
+    (boundary) =>
+      Number.isFinite(metricValue(boundaryOption, boundary.lower_value)) &&
+      Number.isFinite(metricValue(boundaryOption, boundary.upper_value)),
+  );
+  const positiveWidths = linkedBoundaries.every(
     (boundary) =>
       metricValue(boundaryOption, boundary.lower_value) >= 0 &&
       metricValue(boundaryOption, boundary.upper_value) > metricValue(boundaryOption, boundary.lower_value),
   );
-  const contiguous = boundaries.slice(1).every((current, index) => {
-    const previous = boundaries[index];
+  const contiguous = linkedBoundaries.slice(1).every((current, index) => {
+    const previous = linkedBoundaries[index];
     return boundaryOption.descending
       ? metricValue(boundaryOption, previous.lower_value) === metricValue(boundaryOption, current.upper_value)
       : metricValue(boundaryOption, previous.upper_value) === metricValue(boundaryOption, current.lower_value);
   });
   const wholePaceBoundaries =
     !boundaryOption.descending ||
-    boundaries.every(
+    linkedBoundaries.every(
       (boundary) =>
         Number.isInteger(metricValue(boundaryOption, boundary.lower_value)) &&
         Number.isInteger(metricValue(boundaryOption, boundary.upper_value)),
     );
-  const boundariesValid =
-    !includeBoundaries ||
-    (completeBoundaries &&
-      positiveWidths &&
-      contiguous &&
-      wholePaceBoundaries);
+  const boundaryErrorKey: TranslationKey | null = !includeBoundaries
+    ? null
+    : !completeBoundaries
+      ? 'onboarding.zoneSetup.known.boundariesIncomplete'
+      : !numericBoundaries
+        ? boundaryOption.kind === 'run_threshold_pace_seconds_per_km'
+          ? 'onboarding.paceFormat'
+          : 'onboarding.zoneSetup.known.boundariesNumbers'
+        : !wholePaceBoundaries
+          ? 'onboarding.zoneSetup.known.wholeSeconds'
+          : !positiveWidths
+            ? 'onboarding.zoneSetup.known.boundariesOrder'
+            : !contiguous
+              ? 'onboarding.zoneSetup.known.boundariesError'
+              : null;
+  const boundariesValid = boundaryErrorKey === null;
   const enteredThresholds = availableMetrics.filter(
     (option) => metricValue(option, knownValues[option.kind]) > 0,
   );
@@ -385,7 +410,7 @@ export function ZoneSetupStep({
       source_quality: knownValueSource,
       thresholds,
       zone_profiles: includeBoundaries
-        ? [{ metric_kind: boundaryMetric, boundaries: boundaries.map((boundary) => ({
+        ? [{ metric_kind: boundaryMetric, boundaries: linkedBoundaries.map((boundary) => ({
             ...boundary,
             lower_value: String(metricValue(boundaryOption, boundary.lower_value)),
             upper_value: String(metricValue(boundaryOption, boundary.upper_value)),
@@ -583,7 +608,7 @@ export function ZoneSetupStep({
                   ? t('onboarding.zoneSetup.known.descendingHint')
                   : t('onboarding.zoneSetup.known.ascendingHint')}
               </Text>
-              {boundaries.map((boundary, index) => (
+              {linkedBoundaries.map((boundary, index) => (
                 <View key={boundary.zone_number} style={[styles.boundaryRow, compact && styles.stacked]}>
                   <View style={compact ? undefined : styles.zoneLabel}>
                     <Text variant="label" tone="primary">Z{boundary.zone_number}</Text>
@@ -591,6 +616,8 @@ export function ZoneSetupStep({
                   {(['lower_value', 'upper_value'] as const).map((edge) => (
                     <View key={edge} style={compact ? styles.fullWidth : styles.boundaryInput}>
                       <Input
+                        accessibilityLabel={`Z${boundary.zone_number} ${t(edge === 'lower_value' ? 'onboarding.zoneSetup.known.lower' : 'onboarding.zoneSetup.known.upper')}`}
+                        readOnly={index > 0 && edge === linkedEdge}
                         inputMode={boundaryMetric === 'run_threshold_pace_seconds_per_km' ? 'text' : 'decimal'}
                         label={t(edge === 'lower_value' ? 'onboarding.zoneSetup.known.lower' : 'onboarding.zoneSetup.known.upper')}
                         onChangeText={(value) =>
@@ -609,9 +636,10 @@ export function ZoneSetupStep({
                   ))}
                 </View>
               ))}
-              {!boundariesValid ? (
-                <Text variant="supporting" tone="destructive">
-                  {t('onboarding.zoneSetup.known.boundariesError')}
+              {boundaryErrorKey &&
+              (knownValuesValidationAttempted || completeBoundaries) ? (
+                <Text accessibilityRole="alert" variant="supporting" tone="destructive">
+                  {t(boundaryErrorKey)}
                 </Text>
               ) : null}
             </View>

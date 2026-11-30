@@ -59,6 +59,7 @@ import { effectiveUiVersion } from '../ui/uiVersion';
 import { useUiVersion } from '../ui/UiVersionProvider';
 import { Button as V2Button } from '../ui-v2/primitives/Button';
 import { WeekScreen } from '../ui-v2/screens/WeekScreen';
+import { GoalScreen } from '../ui-v2/screens/GoalScreen';
 import { CalendarScreen } from '../ui-v2/screens/CalendarScreen';
 import { useWorkoutSwipe } from '../components/useWorkoutSwipe';
 import { AvailabilityScreen, PlacementScreen, SelectionScreen } from '../ui-v2/screens/PlanningCreationScreens';
@@ -646,6 +647,7 @@ export function PlanningBoundary(props: Omit<PlanningScreenProps, 'accessToken' 
     detailWorkout, setDetailWorkout, weekScroll, calendarPositions, calendarNavigation, locked, activityBusy, setTransientBusy,
     sheetOpen, setCalendarVisited, creationStep, setCreationStep, placementMode, setPlacementMode, reviewWorkoutId, setReviewWorkoutId, moveWorkoutId, setMoveWorkoutId } = usePlanningPresentation();
   const active = props.active ?? true;
+  const [goalOpen, setGoalOpen] = useState(false);
   const previousRequest = useRef(requested);
   const calendarOpen = props.destination === 'calendar' ||
     (flow.view === 'calendar' && (rootVersion === 'v1' || task === 'existing'));
@@ -772,7 +774,7 @@ export function PlanningBoundary(props: Omit<PlanningScreenProps, 'accessToken' 
           if (workout) setDetailWorkout(workout);
         }} onProfile={props.onOpenProfile} onActivities={props.onOpenActivities}
         onCheckIn={props.onOpenCheckIn} onZones={() => props.onOpenZoneProfile(flow.plan?.id, flow.plan?.active_revision ?? undefined)}
-        goalName={flow.primaryGoal?.race_name ?? null} onGoal={() => action('planning')}
+        goalName={flow.primaryGoal?.race_name ?? null} onGoal={() => { if (!locked) setGoalOpen(true); }}
         controls={controls} scrollProps={{
           contentOffset: { x: 0, y: weekScroll.current }, scrollEventThrottle: 16,
           onScroll: (event) => { weekScroll.current = event.nativeEvent.contentOffset.y; }
@@ -801,6 +803,9 @@ export function PlanningBoundary(props: Omit<PlanningScreenProps, 'accessToken' 
           taskBack={rootVersion === 'v2' && task ? <V2Button variant="tertiary" label={t('week.return')} disabled={locked} onPress={returnToWeek} /> : null} />}
     {moveTaskWorkoutId ? <PlanningWorkoutMoveTask key={moveTaskWorkoutId} workoutId={moveTaskWorkoutId} onClose={() => setMoveWorkoutId(null)} controls={controls} /> : null}
     <WorkoutDetailBoundary workout={detailWorkout} onClose={() => setDetailWorkout(null)} />
+    {goalOpen ? <GoalScreen goal={flow.primaryGoal} today={today} busy={locked}
+      maintenanceMarked={flow.maintenanceMarked} onMarkAchieved={flow.markGoalAchievement}
+      onClose={() => setGoalOpen(false)} /> : null}
   </View>;
 }
 

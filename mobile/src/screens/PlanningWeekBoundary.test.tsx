@@ -1,5 +1,6 @@
 import { act, within, fireEvent, render, waitFor } from '@testing-library/react-native';
 import type { PropsWithChildren } from 'react';
+import { Alert } from 'react-native';
 import { SafeAreaProvider } from 'react-native-safe-area-context';
 import * as SecureStore from 'expo-secure-store';
 import * as api from '../api/client';
@@ -158,8 +159,12 @@ test('Calendar entry has one range effect and detail comparison retains V2 Week 
   expect(view.getByTestId('week-home-scroll').props.contentOffset.y).toBe(123);
 });
 
-test('goal entry preserves the existing V1 explicit achievement confirmation surface without writing', async () => {
+// Superseded 2026-11-30: tester feedback showed the goal row dropped athletes into
+// the legacy V1 planning screen. The goal row now opens a goal screen with the goal
+// details, keeping the explicit achievement confirmation and still writing nothing.
+test('goal entry opens the goal screen, not the legacy planning screen, without writing', async () => {
   restore('plan'); jest.mocked(api.getWeeklyPlan).mockResolvedValue(activePlan);
+  const alert = jest.spyOn(Alert, 'alert').mockImplementation(() => undefined);
   jest.mocked(api.getOnboarding).mockResolvedValue({
     ...onboarding, primary_goal: {
       id: 'goal-a', race_type: 'run', race_name: 'Known race', race_date: '2027-04-11',
@@ -171,8 +176,17 @@ test('goal entry preserves the existing V1 explicit achievement confirmation sur
   });
   const view = await render(presentation());
   await fireEvent.press(await view.findByRole('button', { name: 'Goal · Known race' }));
-  await view.findByRole('button', { name: 'Mark “Known race” as achieved' });
+  const modal = await view.findByTestId('goal-modal');
+  expect(within(modal).getByText('My goal')).toBeTruthy();
+  expect(within(modal).getByLabelText('Distance: 10 km')).toBeTruthy();
+  expect(within(modal).getByLabelText('Target time: 01:00:00')).toBeTruthy();
+  expect(view.queryByText('Week of 2026-10-05')).toBeNull();
+  await fireEvent.press(within(modal).getByRole('button', { name: 'Mark “Known race” as achieved' }));
+  expect(alert).toHaveBeenCalledWith('Goal achieved?', expect.any(String), expect.any(Array));
   expect(api.markGoalAchieved).not.toHaveBeenCalled();
+  await fireEvent.press(within(modal).getByRole('button', { name: 'Close' }));
+  expect(view.queryByTestId('goal-modal')).toBeNull();
+  expect(view.getByTestId('week-home-scroll')).toBeTruthy();
   expect(api.getWeeklyPlan).toHaveBeenCalledTimes(1);
 });
 
