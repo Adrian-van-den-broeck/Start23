@@ -155,6 +155,30 @@ describe('mobile API transport contracts', () => {
     });
   });
 
+  test('explains the daily training cap as a request for more training days', async () => {
+    const { client, fetchMock } = loadClient();
+    fetchMock.mockResolvedValueOnce(
+      response(409, {
+        error: {
+          code: 'daily_training_cap_exceeded',
+          message: 'A date holds at most two workouts and one workout per sport.',
+        },
+      }),
+    );
+
+    await expect(
+      client.createSwipeWeekDraft('athlete-token', {
+        week_start: '2026-10-05',
+        available_dates: ['2026-10-05', '2026-10-07', '2026-10-10'],
+        confirmed_injuries: [],
+      }),
+    ).rejects.toMatchObject({
+      code: 'daily_training_cap_exceeded',
+      message:
+        'Op één dag passen maximaal twee trainingen, en per sport maar één. Kies een andere dag of meer trainingsdagen.',
+    });
+  });
+
   test('sends October Monday/Wednesday/Saturday as local dates with the v2 contract', async () => {
     const { client, fetchMock } = loadClient();
     const input = {

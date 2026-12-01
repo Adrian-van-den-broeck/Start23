@@ -194,6 +194,28 @@ JOREN_PLANNING_RULESET_V2 = PhysiologySpecification(
 )
 
 
+# Joren's 2026-11-30 answer adds two daily placement caps to ruleset 2: at most
+# two workouts per date and at most one workout per sport per date. There is no
+# weekly cap and repeated cards stay allowed. Ruleset 2 remains the provenance of
+# every revision and draft created before this version.
+JOREN_PLANNING_RULESET_V3 = PhysiologySpecification(
+    version=RulesetVersion("joren-planning-ruleset-3"),
+    status=SpecificationStatus.APPROVED,
+    approved_rules=JOREN_PLANNING_RULESET_V2.approved_rules,
+    evidence_references=(
+        *JOREN_PLANNING_RULESET_V2.evidence_references,
+        "docs/decisions/OWNER_DECISIONS_2026-11-30.md",
+    ),
+    applicability=JOREN_PLANNING_RULESET_V2.applicability,
+    contraindications=JOREN_PLANNING_RULESET_V2.contraindications,
+    test_references=(
+        *JOREN_PLANNING_RULESET_V2.test_references,
+        "backend/tests/test_planning_daily_caps.py",
+    ),
+    production_review=None,
+)
+
+
 # The 2026-11-28 owner decision replaces the single-block RPE-anchor estimate
 # for new run/bike calibrations. Phase 13 remains the ruleset for load and
 # planning; only the calibration zone model and protocols change.

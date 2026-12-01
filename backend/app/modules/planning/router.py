@@ -14,7 +14,7 @@ from app.api.dependencies import (
 )
 from app.core.errors import ErrorResponse
 from app.core.security import AuthenticatedAthlete, AuthenticatedIdentity
-from app.modules.physiology.specification import JOREN_PLANNING_RULESET_V2
+from app.modules.physiology.specification import JOREN_PLANNING_RULESET_V3
 from app.modules.workouts.repository import PlanningCatalogUnavailableError
 
 from .domain import PlanningConstraintError
@@ -150,7 +150,8 @@ async def create_swipe_week_draft(
     except Exception as error:
         if (
             isinstance(error, PlanningConstraintError)
-            and error.code == "catalog_capacity_unsatisfied"
+            and error.code
+            in {"catalog_capacity_unsatisfied", "daily_training_cap_exceeded"}
             and request.app.state.settings.environment in {"local", "test", "staging"}
         ):
             logging.getLogger(__name__).info(
@@ -159,7 +160,7 @@ async def create_swipe_week_draft(
                     "event": "swipe_draft_selection_diagnostic",
                     "request_id": request.state.request_id,
                     "failure_stage": "NO_COMBINATION_FOUND",
-                    "ruleset_version": JOREN_PLANNING_RULESET_V2.version.value,
+                    "ruleset_version": JOREN_PLANNING_RULESET_V3.version.value,
                     "week_start": draft.week_start.isoformat(),
                     "available_dates": sorted(
                         value.isoformat() for value in draft.available_dates

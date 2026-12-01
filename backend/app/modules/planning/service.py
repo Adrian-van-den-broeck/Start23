@@ -44,7 +44,7 @@ from app.modules.physiology.models import (
     InternalLoad,
 )
 from app.modules.physiology.specification import (
-    JOREN_PLANNING_RULESET_V2,
+    JOREN_PLANNING_RULESET_V3,
     PHASE_13_RULESET_V1,
 )
 from app.modules.workouts.catalog import (
@@ -752,7 +752,7 @@ class PlanningService:
                 item.value for item in cross_training_opt_ins
             ),
             "maintenance_active": bool(input_source.get("maintenance_active", False)),
-            "ruleset_version": JOREN_PLANNING_RULESET_V2.version.value,
+            "ruleset_version": JOREN_PLANNING_RULESET_V3.version.value,
             "history": history_rows,
             "catalog": [
                 {"id": str(template.id), "version": template.version}
@@ -876,18 +876,13 @@ class PlanningService:
                 required_composition=context.target_composition,
                 maximum_uses=maximum_uses,
                 discipline_caps=context.target.discipline_caps,
-                feasible=(
-                    (
-                        lambda selection: _schedule_is_feasible(
-                            selection=selection,
-                            week_start=week_start,
-                            available_dates=available_dates,
-                            timezone_name=context.timezone_name,
-                            neighbours=context.neighbours,
-                        )
-                    )
-                    if context.target.phase is TrainingPhase.BUILD
-                    else None
+                # The daily caps bind every phase (joren-planning-ruleset-3).
+                feasible=lambda selection: _schedule_is_feasible(
+                    selection=selection,
+                    week_start=week_start,
+                    available_dates=available_dates,
+                    timezone_name=context.timezone_name,
+                    neighbours=context.neighbours,
                 ),
             )
             if fitted is None:
@@ -1368,7 +1363,7 @@ class PlanningService:
             ],
             "planned_tss": str(draft.planned_load.value),
             "ruleset_version": PHASE_13_RULESET_V1.version.value,
-            "planning_ruleset_version": JOREN_PLANNING_RULESET_V2.version.value,
+            "planning_ruleset_version": JOREN_PLANNING_RULESET_V3.version.value,
         }
 
     async def _build_and_persist(
@@ -1833,7 +1828,7 @@ class PlanningService:
                 ),
                 "input_fingerprint": str(source["input_fingerprint"]),
                 "context_fingerprint": context.context_fingerprint,
-                "ruleset_version": JOREN_PLANNING_RULESET_V2.version.value,
+                "ruleset_version": JOREN_PLANNING_RULESET_V3.version.value,
                 "target_workout_count": context.target_workout_count,
                 "target_composition": {
                     discipline.value: context.target_composition[discipline]

@@ -63,6 +63,13 @@ def _availability() -> tuple[date, ...]:
     return tuple(date(2026, 8, day) for day in (3, 5, 7))
 
 
+def _full_week(start: date = _WEEK_START) -> tuple[date, ...]:
+    # joren-planning-ruleset-3 caps a date at two workouts and one per sport.
+    # The small built-in catalog has one base workout per sport, so tests about
+    # target fit rather than availability offer every date of the week.
+    return tuple(start + timedelta(days=offset) for offset in range(7))
+
+
 def test_rpe_guidance_removes_numeric_zones_without_fake_zone_profile() -> None:
     deck = eligible_workouts(
         catalog=active_catalog(),
@@ -142,7 +149,7 @@ def test_confirmed_known_values_cover_supported_build_goal_compositions(
         goal_disciplines=goal_disciplines,
         confirmed_injuries=frozenset(),
         zone_capabilities=capabilities,
-        available_dates=(_WEEK_START,),
+        available_dates=_full_week(),
     )
     if goal_disciplines == frozenset({Discipline.BIKE}):
         draft = build_weekly_plan(**values)
@@ -475,7 +482,7 @@ def test_run_first_week_history_reaches_target_and_catalog_capacity(
         zone_capabilities={
             Discipline.RUN: ZoneCapability(frozenset({ZoneRequirement.HEART_RATE}))
         },
-        available_dates=(week_start, week_start + timedelta(days=2)),
+        available_dates=_full_week(week_start),
         onboarding_baseline=baseline,
     )
     if hours == "15":
@@ -484,6 +491,12 @@ def test_run_first_week_history_reaches_target_and_catalog_capacity(
         with pytest.raises(PlanningConstraintError) as error:
             build_weekly_plan(**values)
         assert error.value.code == "catalog_capacity_unsatisfied"
+        return
+    if hours == "6":
+        # Eleven 45-minute runs fit the target but not one run per date.
+        with pytest.raises(PlanningConstraintError) as error:
+            build_weekly_plan(**values)
+        assert error.value.code == "daily_training_cap_exceeded"
         return
     draft = build_weekly_plan(**values)
     assert draft.target.phase is TrainingPhase.BASE
@@ -525,7 +538,7 @@ def test_run_history_can_increase_count_when_reviewed_automatic_deck_exists() ->
             zone_capabilities={
                 Discipline.RUN: ZoneCapability(frozenset({ZoneRequirement.HEART_RATE}))
             },
-            available_dates=_availability(),
+            available_dates=_full_week(),
             onboarding_baseline=starting_baseline(
                 {Discipline.RUN: Decimal(hours) * Decimal(60)}
             ),
@@ -1029,7 +1042,10 @@ def test_remaining_deck_is_selection_aware_and_rejects_stale_cards() -> None:
     assert captured.value.code == "template_not_eligible"
 
 
-def test_generated_schedule_can_consolidate_all_workouts_on_one_available_day() -> None:
+# Superseded 2026-11-30 (joren-planning-ruleset-3): a date holds at most two
+# workouts, so three sports no longer consolidate on one date. That case is
+# covered in test_planning_daily_caps.py; two sports may still share a date.
+def test_generated_schedule_can_consolidate_two_sports_on_one_available_day() -> None:
     only_available_day = date(2026, 8, 3)
 
     draft = build_weekly_plan(
@@ -1038,13 +1054,13 @@ def test_generated_schedule_can_consolidate_all_workouts_on_one_available_day() 
         race_date=date(2026, 12, 6),
         catalog=active_catalog(REVIEWED_CATALOG),
         prior_loads=(),
-        goal_disciplines=frozenset(Discipline),
+        goal_disciplines=frozenset({Discipline.BIKE, Discipline.RUN}),
         confirmed_injuries=frozenset(),
         zone_capabilities=_capabilities(),
         available_dates=(only_available_day,),
     )
 
-    assert len(draft.workouts) == 3
+    assert len(draft.workouts) == 2
     assert {workout.scheduled_date for workout in draft.workouts} == {
         only_available_day
     }
@@ -1133,7 +1149,9 @@ def test_generated_schedule_balances_three_workouts_over_two_available_days() ->
     assert sorted(workout_counts.values()) == [1, 2]
 
 
-def test_manual_schedule_can_place_multiple_workouts_on_the_same_date() -> None:
+# Superseded 2026-11-30 (joren-planning-ruleset-3): manual placement may put
+# two different sports on one date, but never three workouts.
+def test_manual_schedule_places_two_sports_on_one_date_but_not_three() -> None:
     available_dates = (date(2026, 8, 3), date(2026, 8, 5))
     automatic = build_weekly_plan(
         week_start=_WEEK_START,
@@ -1148,7 +1166,7 @@ def test_manual_schedule_can_place_multiple_workouts_on_the_same_date() -> None:
     )
     selected_ids = tuple(workout.snapshot.template_id for workout in automatic.workouts)
 
-    consolidated = build_weekly_plan(
+    common: dict[str, Any] = dict(
         week_start=_WEEK_START,
         timezone_name="UTC",
         race_date=date(2026, 12, 6),
@@ -1159,14 +1177,27 @@ def test_manual_schedule_can_place_multiple_workouts_on_the_same_date() -> None:
         zone_capabilities=_capabilities(),
         available_dates=available_dates,
         selected_template_ids=selected_ids,
+    )
+    with pytest.raises(PlanningConstraintError) as error:
+        build_weekly_plan(
+            **common,
+            fixed_template_dates={
+                template_id: available_dates[0] for template_id in selected_ids
+            },
+        )
+    assert error.value.code == "daily_training_cap_exceeded"
+
+    consolidated = build_weekly_plan(
+        **common,
         fixed_template_dates={
-            template_id: available_dates[0] for template_id in selected_ids
+            template_id: available_dates[0 if index < 2 else 1]
+            for index, template_id in enumerate(selected_ids)
         },
     )
-
-    assert {workout.scheduled_date for workout in consolidated.workouts} == {
-        available_dates[0]
-    }
+    assert sorted(
+        sum(workout.scheduled_date == day for workout in consolidated.workouts)
+        for day in available_dates
+    ) == [1, 2]
 
 
 def test_consolidation_keeps_same_discipline_high_intensity_spacing() -> None:
@@ -1195,7 +1226,16 @@ def test_consolidation_keeps_same_discipline_high_intensity_spacing() -> None:
             week_start=_WEEK_START,
             timezone_name="UTC",
         )
+    # joren-planning-ruleset-3: one run per date stops the stack first.
+    assert captured.value.code == "daily_training_cap_exceeded"
 
+    with pytest.raises(PlanningConstraintError) as captured:
+        schedule_workouts(
+            selected=selected,
+            available_dates=(date(2026, 8, 3), date(2026, 8, 4)),
+            week_start=_WEEK_START,
+            timezone_name="UTC",
+        )
     assert captured.value.code == "rest_or_anti_stack_unsatisfied"
 
 
@@ -1421,7 +1461,9 @@ def test_build_selection_uses_safe_alternative_when_best_load_fit_stacks() -> No
         feasible=lambda selection: _schedule_is_feasible(
             selection=selection,
             week_start=_WEEK_START,
-            available_dates=(_WEEK_START, _WEEK_START + timedelta(days=2)),
+            available_dates=tuple(
+                _WEEK_START + timedelta(days=offset) for offset in range(3)
+            ),
             timezone_name="UTC",
         ),
     )
@@ -1646,7 +1688,7 @@ def test_week_within_one_catalog_step_of_target_has_no_capacity_warning(
         goal_disciplines=frozenset(Discipline),
         confirmed_injuries=frozenset(),
         zone_capabilities=_capabilities(),
-        available_dates=_availability(),
+        available_dates=_full_week(),
         onboarding_baseline=starting_baseline(
             {sport: Decimal(baseline) for sport in Discipline}
         ),

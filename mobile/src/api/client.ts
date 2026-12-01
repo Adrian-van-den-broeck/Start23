@@ -128,6 +128,8 @@ function deterministicErrorMessage(code: string | undefined): string | null {
       return translate('errors.coverageUnavailable');
     case 'catalog_capacity_unsatisfied':
       return translate('errors.capacityUnsatisfied');
+    case 'daily_training_cap_exceeded':
+      return translate('errors.dailyCap');
     case 'average_heart_rate_immutable':
       return translate('errors.heartRateImmutable');
     case 'pioneer_code_invalid':

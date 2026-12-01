@@ -54,6 +54,10 @@ DUTCH_ERROR_MESSAGES: Final[Mapping[str, str]] = {
         "Voor deze trainingsfase is nog niet voor elke discipline een "
         "beoordeelde training beschikbaar."
     ),
+    "daily_training_cap_exceeded": (
+        "Op één dag passen maximaal twee trainingen, en per sport maar één. "
+        "Kies een andere dag of meer trainingsdagen."
+    ),
     "discipline_selection_incomplete": (
         "De gekozen trainingen dekken niet elke beschikbare discipline."
     ),

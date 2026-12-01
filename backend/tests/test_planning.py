@@ -1101,7 +1101,7 @@ def test_run_marathon_high_history_fails_closed_before_swipe_count(
     diagnostic = diagnostics[0]
     assert getattr(diagnostic, "request_id") == response.headers["X-Request-ID"]
     assert getattr(diagnostic, "failure_stage") == "NO_COMBINATION_FOUND"
-    assert getattr(diagnostic, "ruleset_version") == "joren-planning-ruleset-2"
+    assert getattr(diagnostic, "ruleset_version") == "joren-planning-ruleset-3"
     assert getattr(diagnostic, "availability_count") == 3
     assert getattr(diagnostic, "available_dates") == [
         "2026-08-03",
@@ -1316,7 +1316,10 @@ def test_eight_hour_run_october_mobile_swipe_and_placement(
             planning_catalog_provider=StaticCatalogProvider(),
         )
     ) as client:
-        response = client.post(
+        # Superseded 2026-11-30 (joren-planning-ruleset-3): the reported
+        # Mon/Wed/Sat route previously stacked ten runs on three dates. It now
+        # asks for more dates; four dates carry the week with one run each.
+        refused = client.post(
             "/api/v1/weekly-plans/swipe-drafts",
             headers=_headers(),
             json={
@@ -1326,11 +1329,28 @@ def test_eight_hour_run_october_mobile_swipe_and_placement(
                 "cross_training_opt_ins": [],
             },
         )
+        assert refused.status_code == 409, refused.text
+        assert refused.json()["error"]["code"] == "daily_training_cap_exceeded"
+        response = client.post(
+            "/api/v1/weekly-plans/swipe-drafts",
+            headers=_headers(),
+            json={
+                "week_start": "2026-10-05",
+                "available_dates": [
+                    "2026-10-05",
+                    "2026-10-07",
+                    "2026-10-09",
+                    "2026-10-11",
+                ],
+                "confirmed_injuries": [],
+                "cross_training_opt_ins": [],
+            },
+        )
         assert response.status_code == 201, response.text
         draft = response.json()
-        assert draft["ruleset_version"] == "joren-planning-ruleset-2"
-        assert draft["target_workout_count"] == 10
-        assert draft["target_composition"] == {"swim": 0, "bike": 0, "run": 10}
+        assert draft["ruleset_version"] == "joren-planning-ruleset-3"
+        assert draft["target_workout_count"] == 4
+        assert draft["target_composition"] == {"swim": 0, "bike": 0, "run": 4}
         assert draft["current_candidate"] is not None
         assert "tss" not in str(draft).casefold()
         assert "planned_load" not in str(draft).casefold()
@@ -1350,7 +1370,7 @@ def test_eight_hour_run_october_mobile_swipe_and_placement(
             assert accepted.status_code == 200, accepted.text
             draft = accepted.json()
 
-        assert len(draft["accepted_workouts"]) == 10
+        assert len(draft["accepted_workouts"]) == 4
         assert draft["state"] == "placement"
         submitted = client.post(
             f"/api/v1/weekly-plans/swipe-drafts/{draft['id']}/submit",
@@ -1362,8 +1382,8 @@ def test_eight_hour_run_october_mobile_swipe_and_placement(
         )
         assert submitted.status_code == 201, submitted.text
         plan = submitted.json()["plan"]
-        assert len(plan["workouts"]) == 10
-        assert len({item["scheduled_date"] for item in plan["workouts"]}) == 3
+        assert len(plan["workouts"]) == 4
+        assert len({item["scheduled_date"] for item in plan["workouts"]}) == 4
         assert "tss" not in str(submitted.json()).casefold()
         assert "planned_load" not in str(submitted.json()).casefold()
 
@@ -1731,7 +1751,9 @@ def test_swipe_draft_preserves_rest_only_week_and_automatic_placement(
     assert len(result["plan"]["rest_days"]) == 7
 
 
-def test_swipe_draft_allows_multiple_workouts_on_one_available_date(
+# Superseded 2026-11-30 (joren-planning-ruleset-3): manual placement may share a
+# date between two sports, but a third workout on that date is refused.
+def test_swipe_draft_shares_a_date_up_to_the_daily_cap(
     planning_client: TestClient,
 ) -> None:
     created = planning_client.post(
@@ -1762,9 +1784,13 @@ def test_swipe_draft_allows_multiple_workouts_on_one_available_date(
         assert accepted.status_code == 200, accepted.text
         draft = cast(dict[str, Any], accepted.json())
 
-    shared_date = draft["available_dates"][0]
-    for workout in draft["accepted_workouts"]:
-        placement = planning_client.put(
+    shared_date, other_date = draft["available_dates"][:2]
+    accepted = draft["accepted_workouts"]
+    assert len(accepted) == 3
+    assert len({workout["discipline"] for workout in accepted}) == 3
+
+    def place(workout: dict[str, Any], scheduled_date: str) -> Any:
+        return planning_client.put(
             (
                 f"/api/v1/weekly-plans/swipe-drafts/{draft['id']}"
                 f"/placements/{workout['occurrence_id']}"
@@ -1772,11 +1798,20 @@ def test_swipe_draft_allows_multiple_workouts_on_one_available_date(
             headers=_headers(),
             json={
                 "expected_revision": draft["revision"],
-                "scheduled_date": shared_date,
+                "scheduled_date": scheduled_date,
             },
         )
+
+    for workout in accepted[:2]:
+        placement = place(workout, shared_date)
         assert placement.status_code == 200, placement.text
         draft = cast(dict[str, Any], placement.json())
+    refused = place(accepted[2], shared_date)
+    assert refused.status_code == 409, refused.text
+    assert refused.json()["error"]["code"] == "daily_training_cap_exceeded"
+    placement = place(accepted[2], other_date)
+    assert placement.status_code == 200, placement.text
+    draft = cast(dict[str, Any], placement.json())
 
     submitted = planning_client.post(
         f"/api/v1/weekly-plans/swipe-drafts/{draft['id']}/submit",
@@ -1788,9 +1823,9 @@ def test_swipe_draft_allows_multiple_workouts_on_one_available_date(
     )
     assert submitted.status_code == 201, submitted.text
     result = submitted.json()
-    assert {workout["scheduled_date"] for workout in result["plan"]["workouts"]} == {
-        shared_date
-    }
+    assert sorted(
+        workout["scheduled_date"] for workout in result["plan"]["workouts"]
+    ) == sorted([shared_date, shared_date, other_date])
     assert "tss" not in str(result).casefold()
 
 
@@ -1836,9 +1871,11 @@ def test_repeated_template_swipes_create_distinct_occurrences_and_plan_rows() ->
     owner = uuid4()
     repository = MemoryPlanningRepository({"athlete-a": owner})
     snapshot = repository._requests[owner]["input_snapshot"]
+    # joren-planning-ruleset-3 allows one run per date, so a history the small
+    # catalog fills with repeated runs gets a full week of available dates.
     for history_row in snapshot["training_history"]:
         history_row["previous_month_weekly_minutes"] = (
-            360 if history_row["discipline"] == "run" else 0
+            180 if history_row["discipline"] == "run" else 0
         )
     snapshot["goal"].update(
         {
@@ -1875,7 +1912,7 @@ def test_repeated_template_swipes_create_distinct_occurrences_and_plan_rows() ->
             headers=_headers(),
             json={
                 "week_start": "2026-08-03",
-                "available_dates": _availability_payload(),
+                "available_dates": [f"2026-08-{day:02d}" for day in range(3, 10)],
                 "confirmed_injuries": [],
             },
         )
@@ -2559,9 +2596,17 @@ def test_fresh_calibrated_run_athlete_can_start_october_week(
         response = client.post(
             "/api/v1/weekly-plans/swipe-drafts", headers=_headers(), json=request
         )
+        if hours >= 8:
+            # joren-planning-ruleset-3: Mon/Wed/Sat hold three runs at most, which
+            # cannot carry 8 h or more of history; the athlete is asked for
+            # more dates instead of receiving stacked runs.
+            assert response.status_code == 409, response.text
+            assert response.json()["error"]["code"] == "daily_training_cap_exceeded"
+            assert "tss" not in response.text.casefold()
+            return
         assert response.status_code == 201, response.text
         draft = response.json()
-        assert draft["ruleset_version"] == "joren-planning-ruleset-2"
+        assert draft["ruleset_version"] == "joren-planning-ruleset-3"
         assert draft["current_candidate"] is not None
         assert draft["target_workout_count"] > 0
         assert "tss" not in str(draft).casefold()

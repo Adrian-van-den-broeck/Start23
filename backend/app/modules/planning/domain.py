@@ -62,6 +62,11 @@ from app.modules.workouts.catalog import (
     snapshot_template,
 )
 
+# joren-planning-ruleset-3 (owner decision 2026-11-30): a date holds at most two
+# workouts and at most one workout per sport. There is no weekly cap.
+MAX_WORKOUTS_PER_DATE = 2
+MAX_WORKOUTS_PER_SPORT_PER_DATE = 1
+
 
 class PlanningConstraintError(ValueError):
     """A generated schedule cannot satisfy a hard or generated-plan constraint."""
@@ -1180,11 +1185,11 @@ def schedule_workouts(
 ) -> tuple[ProposedWorkout, ...]:
     """Place deterministic snapshots on explicit athlete-local dates.
 
-    Available dates describe when the athlete can train, not a one-workout-per-
-    day capacity. Automatic placement spreads workouts as evenly as possible;
-    constrained availability and explicit fixed placements may consolidate
-    multiple workouts on one date. High-intensity spacing also counts the
-    approved ``neighbours`` from the adjacent weeks.
+    Automatic placement spreads workouts as evenly as possible. Constrained
+    availability and explicit fixed placements may put two workouts on one
+    date, but never more than ``MAX_WORKOUTS_PER_DATE`` and never two of the
+    same sport. High-intensity spacing also counts the approved ``neighbours``
+    from the adjacent weeks.
     """
     if not available_dates:
         raise PlanningConstraintError(
@@ -1219,6 +1224,32 @@ def schedule_workouts(
         raise PlanningConstraintError(
             "fixed_date_unavailable",
             "Every fixed workout date must be one of the available dates.",
+        )
+    fixed_per_date: dict[date, int] = {}
+    fixed_per_sport: dict[tuple[date, Discipline], int] = {}
+    for workout in selected:
+        fixed_date = fixed.get(workout.occurrence_id or workout.snapshot.template_id)
+        if fixed_date is None:
+            continue
+        fixed_per_date[fixed_date] = fixed_per_date.get(fixed_date, 0) + 1
+        key = (fixed_date, workout.discipline)
+        fixed_per_sport[key] = fixed_per_sport.get(key, 0) + 1
+    if any(count > MAX_WORKOUTS_PER_DATE for count in fixed_per_date.values()) or any(
+        count > MAX_WORKOUTS_PER_SPORT_PER_DATE for count in fixed_per_sport.values()
+    ):
+        raise PlanningConstraintError(
+            "daily_training_cap_exceeded",
+            "A date holds at most two workouts and one workout per sport.",
+        )
+    if len(selected) > MAX_WORKOUTS_PER_DATE * len(available_dates) or any(
+        sum(workout.discipline is sport for workout in selected)
+        > MAX_WORKOUTS_PER_SPORT_PER_DATE * len(available_dates)
+        for sport in Discipline
+    ):
+        raise PlanningConstraintError(
+            "daily_training_cap_exceeded",
+            "These workouts need more available dates: a date holds at most two "
+            "workouts and one workout per sport.",
         )
 
     ordered = sorted(
@@ -1265,6 +1296,7 @@ def schedule_workouts(
     enforce_rest_limit = not fixed and rest_limit_is_feasible(len(ordered))
     assigned: list[ProposedWorkout] = []
     usage = {scheduled_date: 0 for scheduled_date in sorted_dates}
+    sport_usage: dict[tuple[date, Discipline], int] = {}
 
     def find_schedule(index: int) -> tuple[ProposedWorkout, ...] | None:
         if index == len(ordered):
@@ -1297,6 +1329,12 @@ def schedule_workouts(
             )
         )
         for assigned_day in candidate_dates:
+            sport_key = (assigned_day, workout.discipline)
+            if (
+                usage[assigned_day] >= MAX_WORKOUTS_PER_DATE
+                or sport_usage.get(sport_key, 0) >= MAX_WORKOUTS_PER_SPORT_PER_DATE
+            ):
+                continue
             proposal = ProposedWorkout(
                 discipline=workout.discipline,
                 snapshot=workout.snapshot,
@@ -1323,8 +1361,10 @@ def schedule_workouts(
                 continue
             assigned.append(proposal)
             usage[assigned_day] += 1
+            sport_usage[sport_key] = sport_usage.get(sport_key, 0) + 1
             result = find_schedule(index + 1)
             usage[assigned_day] -= 1
+            sport_usage[sport_key] -= 1
             assigned.pop()
             if result is not None:
                 return result
@@ -1648,6 +1688,14 @@ def build_weekly_plan(
             f"No reviewed {target.phase.value} workout is available for: "
             f"{missing_labels}.",
         )
+    if available_dates and len(planning_disciplines) > MAX_WORKOUTS_PER_DATE * len(
+        available_dates
+    ):
+        raise PlanningConstraintError(
+            "daily_training_cap_exceeded",
+            "These sports need more available dates: a date holds at most two "
+            "workouts and one workout per sport.",
+        )
     fixed_dates = dict(fixed_template_dates or {})
     if selected_template_ids is not None:
         selected_ids = set(selected_template_ids)
@@ -1661,30 +1709,53 @@ def build_weekly_plan(
                 "explicit_test_date_required",
                 "Every explicitly scheduled field test requires an exact date.",
             )
-    selected = select_workouts(
-        deck=deck,
-        required_disciplines=planning_disciplines,
-        target=target.target,
-        desired_high_fraction=target.desired_high_fraction,
-        selected_template_ids=selected_template_ids,
-        selected_occurrence_ids=selected_occurrence_ids,
-        phase=target.phase,
-        build_week=target.build_week,
-        discipline_caps=target.discipline_caps,
-        feasible=(
-            (
-                lambda selection: _schedule_is_feasible(
-                    selection=selection,
-                    week_start=week_start,
-                    available_dates=available_dates,
-                    timezone_name=timezone_name,
-                    neighbours=neighbours,
-                )
+
+    def select(
+        feasible: Callable[[tuple[WorkoutTemplate, ...]], bool] | None,
+    ) -> tuple[SelectedWorkout, ...]:
+        return select_workouts(
+            deck=deck,
+            required_disciplines=planning_disciplines,
+            target=target.target,
+            desired_high_fraction=target.desired_high_fraction,
+            selected_template_ids=selected_template_ids,
+            selected_occurrence_ids=selected_occurrence_ids,
+            phase=target.phase,
+            build_week=target.build_week,
+            discipline_caps=target.discipline_caps,
+            feasible=feasible,
+        )
+
+    try:
+        # The daily caps bind every phase, so every phase must choose a
+        # selection that can still be placed on the available dates.
+        selected = select(
+            lambda selection: _schedule_is_feasible(
+                selection=selection,
+                week_start=week_start,
+                available_dates=available_dates,
+                timezone_name=timezone_name,
+                neighbours=neighbours,
             )
-            if target.phase is TrainingPhase.BUILD
-            else None
-        ),
-    )
+        )
+    except PlanningConstraintError as error:
+        if (
+            error.code != "catalog_capacity_unsatisfied"
+            or selected_template_ids is not None
+        ):
+            raise
+        # The weekly target stays as calculated; no lower-load week is invented.
+        # When the target fits the catalog but not the available dates, ask for
+        # more dates instead of reporting a catalog gap.
+        try:
+            select(None)
+        except PlanningConstraintError:
+            raise error from None
+        raise PlanningConstraintError(
+            "daily_training_cap_exceeded",
+            "This week's training needs more available dates: a date holds at "
+            "most two workouts and one workout per sport.",
+        ) from error
     proposed = schedule_workouts(
         selected=selected,
         available_dates=available_dates,

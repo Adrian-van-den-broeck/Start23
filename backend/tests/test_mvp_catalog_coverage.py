@@ -19,6 +19,7 @@ from app.modules.physiology.models import (
 )
 from app.modules.planning.domain import (
     PlanLoadSample,
+    PlanningConstraintError,
     WeeklyPlanDraft,
     ZoneCapability,
     build_weekly_plan,
@@ -187,7 +188,16 @@ def test_marathon_history_matrix_uses_reviewed_catalog_and_bounded_repeats(
         ),
         onboarding_baseline=baseline,
     )
+    if Decimal(hours) >= 8:
+        # joren-planning-ruleset-3: three dates hold three runs at most.
+        with pytest.raises(PlanningConstraintError) as error:
+            build_weekly_plan(**kwargs)
+        assert error.value.code == "daily_training_cap_exceeded"
+        return
     draft = build_weekly_plan(**kwargs)
+    assert len({workout.scheduled_date for workout in draft.workouts}) == len(
+        draft.workouts
+    )
     assert draft.target.target == baseline.total
     assert 1 <= len(draft.workouts) <= 24
     assert abs(baseline.total.value - draft.planned_load.value) < min(
@@ -206,7 +216,7 @@ def test_marathon_history_matrix_uses_reviewed_catalog_and_bounded_repeats(
 def test_october_monday_wednesday_saturday_supports_run_history(hours: str) -> None:
     week_start = date(2026, 10, 5)
     available_dates = tuple(week_start + timedelta(days=offset) for offset in (0, 2, 5))
-    draft = build_weekly_plan(
+    values: dict[str, Any] = dict(
         week_start=week_start,
         timezone_name="Europe/Amsterdam",
         race_date=date(2027, 4, 4),
@@ -220,22 +230,30 @@ def test_october_monday_wednesday_saturday_supports_run_history(hours: str) -> N
             {Discipline.RUN: Decimal(hours) * Decimal(60)}
         ),
     )
+    # Superseded 2026-11-30 (joren-planning-ruleset-3): runs no longer stack on
+    # a date. Three dates hold at most three runs; beyond that the week asks
+    # for more dates instead of consolidating.
+    if Decimal(hours) >= 8:
+        with pytest.raises(PlanningConstraintError) as error:
+            build_weekly_plan(**values)
+        assert error.value.code == "daily_training_cap_exceeded"
+        return
+    draft = build_weekly_plan(**values)
     assert draft.workouts
-    assert {workout.scheduled_date for workout in draft.workouts} <= set(
-        available_dates
-    )
-    if len(draft.workouts) > len(available_dates):
-        assert len(draft.workouts) > len(
-            {workout.scheduled_date for workout in draft.workouts}
-        )
+    dates = [workout.scheduled_date for workout in draft.workouts]
+    assert set(dates) <= set(available_dates)
+    assert len(set(dates)) == len(dates)
 
 
 @pytest.mark.parametrize(
     ("hours", "expected_count"),
-    [("0", 2), ("1", 1), ("3", 2), ("6", 9), ("8", 10), ("10", 8), ("15", 11)],
+    # Superseded 2026-11-30 (joren-planning-ruleset-3): seven dates hold at most
+    # seven runs, so the high-history counts (previously 9, 10, 8 and 11) now
+    # fit one run per date, and 15 h no longer fits the week at all.
+    [("0", 2), ("1", 1), ("3", 2), ("6", 4), ("8", 7), ("10", 7), ("15", None)],
 )
 def test_complete_run_swipes_place_distinct_occurrences_and_submit_payload(
-    hours: str, expected_count: int
+    hours: str, expected_count: int | None
 ) -> None:
     baseline = starting_baseline({Discipline.RUN: Decimal(hours) * Decimal(60)})
     catalog = _durable_run_catalog()
@@ -260,6 +278,11 @@ def test_complete_run_swipes_place_distinct_occurrences_and_submit_payload(
             selected_occurrence_ids=occurrence_ids,
         )
 
+    if expected_count is None:
+        with pytest.raises(PlanningConstraintError) as error:
+            build_selected()
+        assert error.value.code == "daily_training_cap_exceeded"
+        return
     automatic = build_selected()
     assert len(automatic.workouts) == expected_count
 
@@ -285,12 +308,9 @@ def test_complete_run_swipes_place_distinct_occurrences_and_submit_payload(
     assert {workout.occurrence_id for workout in placed.workouts} == set(
         selection.accepted_occurrence_ids
     )
-    assert {workout.scheduled_date for workout in placed.workouts} <= set(available)
-    if expected_count > len(available):
-        assert (
-            len({workout.scheduled_date for workout in placed.workouts})
-            < expected_count
-        )
+    placed_dates = [workout.scheduled_date for workout in placed.workouts]
+    assert set(placed_dates) <= set(available)
+    assert len(set(placed_dates)) == len(placed_dates)
     payload = PlanningService._proposal_payload(
         request_id=uuid4(),
         input_fingerprint="a" * 32,
@@ -376,7 +396,8 @@ def test_other_ordinary_goal_compositions_use_bounded_repeats(
         goal_disciplines=frozenset(minutes),
         confirmed_injuries=frozenset(),
         zone_capabilities=capabilities,
-        available_dates=(_WEEK_START,),
+        # joren-planning-ruleset-3: one workout per sport per date.
+        available_dates=tuple(_WEEK_START + timedelta(days=day) for day in range(7)),
         onboarding_baseline=starting_baseline(minutes),
     )
     assert {workout.discipline for workout in draft.workouts} == set(minutes)
@@ -412,9 +433,9 @@ def test_race_anchored_build_block_progresses_and_releases_z5_in_week_four() -> 
             goal_disciplines=frozenset({Discipline.RUN}),
             confirmed_injuries=frozenset(),
             zone_capabilities={Discipline.RUN: _run_capability("known_values")},
-            available_dates=tuple(
-                week_start + timedelta(days=offset) for offset in (0, 2, 5)
-            ),
+            # joren-planning-ruleset-3: one run per date, so the progressing
+            # build targets need more than three dates.
+            available_dates=tuple(week_start + timedelta(days=day) for day in range(7)),
         )
         assert draft.target.phase is TrainingPhase.BUILD
         assert draft.target.build_week == expected_build_week
